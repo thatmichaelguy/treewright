@@ -7,6 +7,17 @@ A small local app for auditing a folder structure visually and planning a reorga
 - **Draft structure**: a copy you can edit. Add, rename, delete, or drag a folder onto another to move it.
 - **Change plan**: numbered, step-by-step instructions to turn the current structure into the draft, in a safe order. You can tick steps off, show the equivalent PowerShell commands, show one full PowerShell script for the whole plan (copy it or download it as a `.ps1`; run it with `-WhatIf` first for a dry run that changes nothing, and it asks before each deletion), copy it, download it as Markdown, or print/save it as a PDF.
 
+### Making the changes directly in Dropbox, OneDrive or SharePoint
+
+If the scanned folder is synced from Dropbox, OneDrive or a SharePoint library, the full script can make the changes online instead of on this PC. Choose **Dropbox (online)** or **OneDrive / SharePoint (online)** next to *PowerShell script*. The online service then moves the folders itself, so nothing has to sync up from this PC and back down again; each PC's sync app just applies the moves.
+
+- **Mapping.** Folder Map guesses which local folder matches the top of the cloud storage, e.g. `C:\Users\you\Dropbox` or `C:\Users\you\OneDrive - Company`. Check the "Top folder online" line. For a synced SharePoint library, set the local folder to the library's folder on this PC, then enter the site address (e.g. `https://company.sharepoint.com/sites/Projects`) and the library name (usually `Documents`). Shortcuts to other people's shared folders ("Add shortcut to My files") can't be used; map to the library itself.
+- **No extra software.** The scripts call the Dropbox API and Microsoft Graph directly with PowerShell's built-in `Invoke-RestMethod`.
+- **Signing in** needs an app registered once, in your own Dropbox or Microsoft 365 account. The steps are at the top of each script. Dropbox opens its sign-in page and you paste back a code. Microsoft shows a code to enter at microsoft.com/devicelogin. You can also pass `-AccessToken` if you already have one.
+- **Safety.** Same as the local script: a `-WhatIf` dry run signs in and checks that every starting folder is there without changing anything; the script stops at the first problem; it never moves a folder onto an existing one; and it asks before each deletion. Deleted folders go to Dropbox's deleted files, or to the OneDrive / SharePoint recycle bin.
+- Let the sync app on this PC finish before running, so the cloud matches what was scanned. Rescan once it has caught up afterwards.
+- The mapping and sign-in IDs are saved in the project file, never in the browser.
+
 ## Running it
 
 Requires [Node.js](https://nodejs.org) (no other installs needed).
