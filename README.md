@@ -5,7 +5,7 @@ A small local app for auditing a folder structure visually and planning a reorga
 - **Read-only.** It only reads folder names (and counts files, without listing them). It never creates, moves, renames or deletes anything. The only other things it does are open Explorer windows and show the Windows folder picker when you ask it to.
 - **Current structure**: a mind-map of every folder under a path. Files are not shown.
 - **Draft structure**: a copy you can edit. Add, rename, delete, or drag a folder onto another to move it.
-- **Change plan**: numbered, step-by-step instructions to turn the current structure into the draft, in a safe order. You can tick steps off, show the equivalent PowerShell commands, copy it, download it as Markdown, or print/save it as a PDF.
+- **Change plan**: numbered, step-by-step instructions to turn the current structure into the draft, in a safe order. You can tick steps off, show the equivalent PowerShell commands, show one full PowerShell script for the whole plan (copy it or download it as a `.ps1`; run it with `-WhatIf` first for a dry run that changes nothing, and it asks before each deletion), copy it, download it as Markdown, or print/save it as a PDF.
 
 ## Running it
 
