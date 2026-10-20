@@ -173,7 +173,7 @@
   <datalist id="recentPaths"></datalist>
   <label title="How many folder levels deep to scan">Depth <input id="depthInput" type="number" min="1" max="40" value="8"></label>
   <label title="Skip folders starting with . $ ~ and System Volume Information / $Recycle.Bin"><input id="skipHidden" type="checkbox" checked> Skip system folders</label>
-  <label title="Read each file's created/modified date so stale folders can be found (a little slower on big network shares). File names are still never shown."><input id="datesChk" type="checkbox" checked> Check dates</label>
+  <label title="Read each file's modified date so stale folders can be found (a little slower on big network shares). File names are still never shown."><input id="datesChk" type="checkbox" checked> Check dates</label>
   <button id="scanBtn" class="primary">Scan</button>
   <button id="openBtn" title="Open a previously saved .foldermap.json project">Open project…</button>
   <button id="saveBtn" title="Save (Ctrl+S)" disabled>Save</button>
@@ -226,7 +226,7 @@
         <option value="stale">Stale folders (top of each stale branch)</option>
         <option value="changed">Changed in draft</option>
       </select>
-      <label class="stalectl" title="Grey out folders where nothing inside has been created or modified in this many months">
+      <label class="stalectl" title="Grey out folders where no file inside has been modified in this many months">
         <input id="staleToggle" type="checkbox" checked> Stale after <input id="staleMonths" type="number" min="1" max="600" value="12"> months
       </label>
       <span id="matchInfo" style="display:none"></span>
@@ -385,14 +385,15 @@ function loadScan(data, saved) {
   updatePlanCount();
 }
 
-// Newest created/modified date anywhere inside each folder, and whether that is incomplete
+// Newest modified date anywhere inside each folder, and whether that is incomplete
 // (some of it wasn't scanned or couldn't be read, so it might really be newer).
 function computeActivity() {
   (function walk(n) {
     let newest = n.mtime || 0;
-    let partial = n.datesOnly ? !!(n.datePartial || !n.mtime) : !!(n.unscanned || n.error || n.dateErrors || !n.mtime);
+    let partial = n.datesOnly ? !!n.datePartial : !!(n.unscanned || n.error || n.dateErrors);
     for (const c of n.children) { walk(c); newest = Math.max(newest, c._newest); partial = partial || c._partial; }
-    n._newest = newest; n._partial = partial;
+    // A folder holding only subfolders has no date of its own; it takes the newest from inside.
+    n._newest = newest; n._partial = partial || !newest;
   })(scan.root);
 }
 
@@ -402,7 +403,7 @@ function origNodeOf(key) {
   if (view === 'draft') { const n = draftIndex.get(key)?.node; return n && n.origId !== null ? origIndex.get(n.origId).node : null; }
   return origIndex.get(key.slice(2))?.node || null;
 }
-// Stale = we saw every part of it, and nothing in it was created or modified since the cutoff.
+// Stale = we saw every part of it, and no file in it was modified since the cutoff.
 function isStaleNode(o) { return !!(scan && scan.dates && o && o.id !== '' && !o._partial && o._newest && o._newest < staleCutoff()); }
 function isStale(key) { return staleOn && isStaleNode(origNodeOf(key)); }
 function monthsAgo(t) { return Math.max(0, Math.floor((Date.now() - t) / (30.44 * 864e5))); }
@@ -801,7 +802,7 @@ function render() {
     g += `<text x="${p.depth === 0 ? 18 : 13}" y="0">${esc(label(p.node))}</text>`;
     if (p.node.error) g += `<text class="err" x="${w - 16}" y="0">⚠</text>`;
     const on = origNodeOf(p.key);
-    const tip = on && scan.dates && on._newest ? `\nLast created/modified: ${new Date(on._newest).toLocaleDateString()}${on._partial ? ' or later' : ''}${isStale(p.key) ? ' (stale)' : ''}` : '';
+    const tip = on && scan.dates && on._newest ? `\nLast modified: ${new Date(on._newest).toLocaleDateString()}${on._partial ? ' or later' : ''}${isStale(p.key) ? ' (stale)' : ''}` : '';
     g += `<title>${esc(p.node.name)}${p.node.error ? ' — could not be read: ' + esc(p.node.error) : ''}${esc(tip)}</title></g>`;
     if (p.depth > 0 && isStopped(p.node)) {
       const o = view === 'draft' ? origIndex.get(p.node.origId).node : p.node;
@@ -987,7 +988,7 @@ function renderSide() {
   const n = e.node, st = statusOf(key);
   const orig = view === 'draft' ? (n.origId !== null ? origIndex.get(n.origId) : null) : origIndex.get(n.id);
   html += `<h3>${esc(n.name)}</h3>`;
-  if (st || isStale(key)) html += `<div style="margin-bottom:6px">${st ? `<span class="pill ${st}">${STATUS_TEXT[st]}</span>` : ''}${isStale(key) ? `<span class="pill stale" title="Nothing inside created or modified in ${plural(staleMonths, 'month')}">Stale</span>` : ''}</div>`;
+  if (st || isStale(key)) html += `<div style="margin-bottom:6px">${st ? `<span class="pill ${st}">${STATUS_TEXT[st]}</span>` : ''}${isStale(key) ? `<span class="pill stale" title="No file inside modified in ${plural(staleMonths, 'month')}">Stale</span>` : ''}</div>`;
   html += `<div class="path">${esc(pathOf(key))}</div>`;
   html += `<button data-act="reveal" style="width:100%;margin-bottom:6px" title="Open this folder in Windows Explorer">📂 Open in Explorer</button>`;
   html += '<dl>';
@@ -1048,7 +1049,7 @@ function staleKidsHtml(o) {
   if (!kids.length) return '<p class="small muted">Press Scan again to check dates inside its subfolders.</p>';
   const stale = kids.filter(isStaleNode).sort((a, b) => a._newest - b._newest);
   const unknown = kids.filter((c) => c._partial).length;
-  let html = `<h4 style="margin-top:12px">Stale subfolders</h4><p class="small">${stale.length.toLocaleString()} of ${kids.length.toLocaleString()} have had nothing created or modified in ${plural(staleMonths, 'month')}${unknown ? ` · ${unknown} unknown (couldn't read everything)` : ''}.</p>`;
+  let html = `<h4 style="margin-top:12px">Stale subfolders</h4><p class="small">${stale.length.toLocaleString()} of ${kids.length.toLocaleString()} have had no file modified in ${plural(staleMonths, 'month')}${unknown ? ` · ${unknown} unknown (couldn't read everything)` : ''}.</p>`;
   if (!stale.length) return html;
   html += `<ul class="stat-list stale-list">` + stale.slice(0, 300).map((c) =>
     `<li><span>${esc(c.name)}</span><span class="muted">${new Date(c._newest).toLocaleDateString()}</span></li>`).join('') +
@@ -1295,7 +1296,7 @@ function stepText(s, md) {
 }
 function stepWarning(s) {
   if (s.type !== 'delete') return '';
-  const last = s.newest ? ` Last created/modified ${new Date(s.newest).toLocaleDateString()}${s.newestPartial ? ' or later' : ''}.` : '';
+  const last = s.newest ? ` Last modified ${new Date(s.newest).toLocaleDateString()}${s.newestPartial ? ' or later' : ''}.` : '';
   return deleteWarning(s) + last;
 }
 function deleteWarning(s) {

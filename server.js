@@ -1,7 +1,7 @@
 // Folder Map - local read-only server.
 // Scans a folder tree (directories only) and serves the viewer UI.
 // This server never creates, moves, renames or deletes anything: it only calls fs.stat / fs.readdir.
-// File names are never sent to the browser; only counts and the newest created/modified date per folder.
+// File names are never sent to the browser; only counts and the newest modified date per folder.
 // It can also open a folder in Windows Explorer and show the Windows "Select Folder" dialog (Browse).
 
 const http = require('http');
@@ -34,23 +34,25 @@ async function scanTree(rootPath, { maxDepth, skipHidden, stopAt = [], dates = t
   const release = () => { const next = waiting.shift(); if (next) next(); else active--; };
 
   const limited = async (fn) => { await acquire(); try { return await fn(); } finally { release(); } };
-  // Newest of "created" and "modified" - a copied file keeps its old modified date but gets a new created date.
-  const activity = (st) => Math.max(st.mtimeMs || 0, st.birthtimeMs || 0);
+  // Only the modified date counts. A copied file gets a new created date but keeps its old modified
+  // date, and a copied folder's own dates are reset too, so neither would show how old the content is.
+  const activity = (st) => st.mtimeMs || 0;
 
   const isSkipped = (name) => skipHidden && (/^[.$~]/.test(name) || SYSTEM_NAMES.has(name.toLowerCase()));
 
   // Dates-only walk used inside "don't show deeper" folders: nothing is returned except the newest
-  // created/modified time, how many files/folders were seen, and whether anything couldn't be read.
+  // modified time, how many files/folders were seen, and whether anything couldn't be read.
   async function datesOnly(absPath) {
     const r = { newest: 0, partial: false, files: 0, folders: 0 };
     async function go(p) {
       let entries;
       try { entries = await limited(() => fsp.readdir(p, { withFileTypes: true })); } catch { r.partial = true; return; }
-      const targets = [p], subs = [];
+      const targets = [], subs = [];
       for (const e of entries) {
         if (e.isDirectory()) { if (!isSkipped(e.name)) subs.push(path.join(p, e.name)); }
         else if (!e.isSymbolicLink()) { targets.push(path.join(p, e.name)); r.files++; }
       }
+      if (!targets.length && !subs.length) targets.push(p); // empty folder: its own date is all there is
       await Promise.all(targets.map((t) => limited(() => fsp.stat(t))
         .then((st) => { r.newest = Math.max(r.newest, activity(st)); })
         .catch(() => { r.partial = true; })));
@@ -91,10 +93,10 @@ async function scanTree(rootPath, { maxDepth, skipHidden, stopAt = [], dates = t
     }
 
     if (dates) {
-      // Newest activity directly in this folder: the folder itself (changes when items are added,
-      // removed or renamed) plus every file directly inside it.
+      // Newest modified date of the files directly in this folder. The folder's own date is only used
+      // when it is empty, because copying a folder resets it even when everything inside is old.
       let newest = 0, unreadable = 0;
-      const targets = [absPath, ...fileNames.map((f) => path.join(absPath, f))];
+      const targets = fileNames.length || dirNames.length ? fileNames.map((f) => path.join(absPath, f)) : [absPath];
       await Promise.all(targets.map((t) => limited(() => fsp.stat(t))
         .then((st) => { newest = Math.max(newest, activity(st)); })
         .catch(() => { unreadable++; })));
