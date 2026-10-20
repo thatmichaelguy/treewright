@@ -1,0 +1,70 @@
+# Folder Map
+
+A small local app for auditing a folder structure visually and planning a reorganisation.
+
+- **Read-only.** It only reads folder names (and counts files, without listing them). It never creates, moves, renames or deletes anything. The only other things it does are open Explorer windows and show the Windows folder picker when you ask it to.
+- **Current structure**: a mind-map of every folder under a path. Files are not shown.
+- **Draft structure**: a copy you can edit. Add, rename, delete, or drag a folder onto another to move it.
+- **Change plan**: numbered, step-by-step instructions to turn the current structure into the draft, in a safe order. You can tick steps off, show the equivalent PowerShell commands, copy it, download it as Markdown, or print/save it as a PDF.
+
+## Running it
+
+Requires [Node.js](https://nodejs.org) (no other installs needed).
+
+Double-click **`start.bat`**. It opens http://localhost:4317 in your browser. Or run:
+
+```bash
+node server.js
+```
+
+The server only listens on this computer (`127.0.0.1`).
+
+## Using it
+
+1. Paste a folder path (e.g. `S:\Projects` or `\\server\share\Jobs`) and press **Scan**, or click **📁 Browse…** to pick the folder in the normal Windows "Select Folder" dialog. You can type or paste paths and network locations into the dialog's address bar too. The chosen folder is scanned straight away.
+   - **Depth** limits how many levels are scanned (default 8). Folders at the limit are still shown, but nothing inside them is scanned.
+   - **Skip system folders** hides folders starting with `.` `$` `~`, plus `System Volume Information` and `$Recycle.Bin`.
+2. Explore: drag to pan, scroll to zoom, and click the round badges to expand or collapse. Use **1 / 2 / 3 / All** to set how many levels are open, or **−1 / +1** (or the `−` / `+` keys, including on the numpad) to step one level at a time. The `Level 2 / 5` indicator shows how many levels are open out of the deepest. Use **Mind map / Tree** to switch layout.
+   - **Keyboard:**
+     - **↑ / ↓** move to the folder above or below at the same level.
+     - The arrow pointing **away from the centre** goes into a folder, opening it if it's collapsed. That's → for branches on the right of the mind map and ← for branches on the left.
+     - The arrow pointing **towards the centre** goes up to the parent folder.
+     - **Shift** + arrow adds folders to the selection as you go.
+     - **Space** expands or collapses the selected folder.
+     - **D** turns "don't show deeper" on or off for the selected folder(s).
+   - **📂 Open in Explorer** (in the side panel) opens the selected folder in Windows Explorer. In the draft, it opens the folder where it is on disk today. For a folder that doesn't exist yet, it opens the nearest existing parent folder. In the change plan, the 📂 next to each step opens the folder you'll be working in for that step.
+   - **⇥ Hide panel / ⇤ Show panel** (top right) collapses the side panel to give the map the full width.
+3. **Don't show deeper:** for folders like `Jobs` that hold hundreds of similar folders, select the folder and click **⊘ Don't show deeper than this**. Its contents are hidden and a `⊘ 120` badge shows how many subfolders are inside. The next Scan won't look inside it, which also makes scans faster. Marked folders are listed in the side panel (click empty space on the map to see it), where **Show** turns the mark off again; press Scan afterwards to load the deeper levels. Marks are kept when you rescan the same folder and are saved in the project file. In the draft, a marked folder still moves, renames or deletes with all its contents.
+4. **Selecting several folders:** `Ctrl`+click (or `Shift`+click) to add or remove folders from the selection. **Select its subfolders** (in a folder's side panel) selects every folder directly inside it. **Select all found** (next to the search box) selects every search or highlight result. With several folders selected, the side panel offers bulk actions:
+   - in both views: **Don't show deeper**, **Show deeper again**, **Collapse all** and **Expand all**
+   - in the draft: **Move all to…**, **Delete all**, and **Apply note to all**
+
+   Dragging any selected folder in the draft drags the whole selection. `Del` and `M` also work on the whole selection, and `Esc` clears it.
+5. **Stale folders:** a folder is *stale* when nothing inside it (the folder itself, its files, or any subfolder at any depth) has been **created or modified** within the number of months set in the toolbar (**Stale after [12] months**, default 12). Stale folders appear greyed out and italic. The side panel shows each folder's **Last change** date, and **Highlight… → Stale folders** finds the top of each stale branch. Use **Select all found** after that to, for example, move them all into an Archive folder in the draft. Deletion steps in the change plan also show the last change date.
+   - Dates need **Check dates** ticked when you scan (it's on by default, but a little slower on big network shares). File names are still never shown.
+   - **Inside "don't show deeper" folders**, dates are still checked: the scan looks through each subfolder (e.g. each job) for its newest date, but sends back nothing else. The badge then reads `⊘ 120 · 60 stale`. Select the folder to see the list of stale subfolders, oldest first. **Copy list** copies their paths and dates, and **Select these** selects them so that, in the draft, you can **Move all to…** an Archive folder.
+   - A folder is only marked stale if all of it was checked. Folders cut off by the Depth limit or by access errors count as *unknown* rather than stale, because something newer could be hiding inside.
+   - Opening or reading a file doesn't count as activity; only creating, saving or copying files, or adding, removing or renaming items, does.
+6. Audit: use **Highlight…** to find empty folders, very deep folders, long paths (Windows has a 260-character limit), folder names used in more than one place, or folders that couldn't be read.
+4. Open **Draft structure** and make your changes. Select a folder to rename, add a subfolder, move or delete it, and add a reason (the reason appears in the plan).
+   Shortcuts: `F2` rename · `N` new subfolder · `M` move · `Del` delete · `Ctrl+Z` undo · `Esc` cancel a move.
+5. Open **Change plan** for the instructions.
+
+### Saving your work
+
+Nothing you decide is cached in the browser. That includes the draft, the "don't show deeper" marks, ticked plan steps, and the stale setting. It all lives only in the open page until you save it, together with the scan, to a `.foldermap.json` project file. Reopen it later, or share it with a colleague, with **Open project…**. Opening a project doesn't need access to the original folders.
+
+- **Save** (`Ctrl+S`): the first time, it asks where to save. After that it saves straight over the same file. The file's name is shown next to the buttons. After **Open project…**, Save writes back to the file you opened.
+- **Save as…** (`Ctrl+Shift+S`): saves a copy to a new file. From then on, Save writes to that new copy.
+- Scanning a *different* folder starts a new project, so the next Save asks for a file name again.
+- Saving over an existing file needs **Edge or Chrome**. The first time you save over a file you opened, the browser may ask for permission to edit it. In other browsers, Save and Save as… download a new copy each time.
+- **Save •** (with a dot) means you have unsaved changes. The browser warns you before you close or reload the page, and the app asks before you scan a different folder or open another project.
+- Rescanning the *same* folder keeps your draft, marks and ticks.
+- The only thing the browser remembers is the list of recently scanned paths, which appears as suggestions in the path box.
+
+## How the plan is ordered
+
+- Steps run from the top of the tree down, so a destination folder always exists before anything is moved into it.
+- If a name is still taken when it's needed (for example, two folders swap names, or a folder takes the name of one being deleted), the plan first gives the old folder a temporary name.
+- A rename that only changes upper/lower case goes through a temporary name, because Windows treats it as the same name.
+- Deletions come last, after any subfolders you're keeping have been moved out. Each deletion shows how many files were inside at scan time.

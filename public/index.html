@@ -1,0 +1,1761 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Folder Map</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --text: #1d2330; --muted: #667085; --line: #e3e6ec;
+    --accent: #3b6cf6; --accent-soft: #e8eefe; --node-bg: #ffffff; --link: #c4cad6;
+    --new: #2b8a3e; --moved: #1c7ed6; --renamed: #e67700; --both: #7048e8; --deleted: #e03131;
+    --hl: #ffd43b; --stale-bg: #e9ebef; --stale: #8a94a6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14171d; --panel: #1c2028; --text: #e6e9ef; --muted: #98a2b3; --line: #2c323d;
+      --accent: #6d93ff; --accent-soft: #24304d; --node-bg: #232833; --link: #444c5a;
+      --new: #51cf66; --moved: #4dabf7; --renamed: #ffa94d; --both: #9775fa; --deleted: #ff6b6b;
+      --hl: #fab005; --stale-bg: #2a2f38; --stale: #6b7484;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, "Segoe UI", sans-serif; display: flex; flex-direction: column; }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  button { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.danger:hover:not(:disabled) { border-color: var(--deleted); color: var(--deleted); }
+  input[type=text], input[type=search], input[type=number], select, textarea {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px;
+  }
+  input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent-soft); border-color: var(--accent); }
+
+  header { display: flex; align-items: center; gap: 10px; padding: 10px 14px; background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  header h1 { font-size: 16px; margin: 0 8px 0 0; white-space: nowrap; }
+  #pathInput { flex: 1 1 320px; min-width: 200px; }
+  #depthInput { width: 60px; }
+  header label { display: flex; align-items: center; gap: 5px; color: var(--muted); white-space: nowrap; }
+  .readonly-tag { font-size: 12px; color: var(--muted); border: 1px solid var(--line); border-radius: 99px; padding: 2px 8px; white-space: nowrap; }
+
+  nav.tabs { display: flex; gap: 2px; padding: 0 14px; background: var(--panel); border-bottom: 1px solid var(--line); align-items: flex-end; }
+  nav.tabs button { border: none; border-bottom: 2px solid transparent; border-radius: 0; padding: 9px 14px; background: none; color: var(--muted); }
+  nav.tabs button.active { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+  nav.tabs .spacer { flex: 1; }
+  nav.tabs .tab-tools { display: flex; gap: 6px; padding: 5px 0; }
+
+  main { flex: 1; display: flex; min-height: 0; }
+  #stage { flex: 1; position: relative; min-width: 0; }
+  #canvas { width: 100%; height: 100%; display: block; cursor: grab; user-select: none; touch-action: none; }
+  #canvas.panning { cursor: grabbing; }
+  .toolbar { position: absolute; top: 10px; left: 10px; right: 10px; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; pointer-events: none; }
+  .toolbar > * { pointer-events: auto; }
+  .toolbar .grp { display: flex; gap: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .toolbar .grp button { border: none; border-radius: 0; border-right: 1px solid var(--line); }
+  .toolbar .grp button:last-child { border-right: none; }
+  .toolbar .grp button.on { background: var(--accent-soft); color: var(--accent); }
+  #levelInfo { padding: 5px 8px; font-size: 12px; color: var(--muted); border-right: 1px solid var(--line); min-width: 52px; text-align: center; font-variant-numeric: tabular-nums; }
+  #searchInput { width: 190px; }
+  #matchInfo { color: var(--muted); font-size: 12px; background: var(--panel); padding: 2px 6px; border-radius: 4px; }
+  .legend { position: absolute; left: 10px; bottom: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; font-size: 12px; display: flex; gap: 12px; flex-wrap: wrap; }
+  .legend span { display: flex; align-items: center; gap: 5px; }
+  .legend i { width: 14px; height: 10px; border-radius: 3px; border: 2px solid; display: inline-block; }
+  #banner { position: absolute; top: 52px; left: 50%; transform: translateX(-50%); background: var(--accent); color: #fff; padding: 6px 14px; border-radius: 99px; font-size: 13px; display: none; }
+  #empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; color: var(--muted); padding: 30px; }
+  #empty div { max-width: 460px; }
+  #empty h2 { color: var(--text); font-size: 18px; }
+
+  /* SVG nodes */
+  .link { fill: none; stroke-width: 2; opacity: .55; }
+  .node rect.box { fill: var(--node-bg); stroke-width: 1.5; }
+  .node text { fill: var(--text); font-size: 13px; pointer-events: none; dominant-baseline: central; }
+  .node.d1 text { font-weight: 600; fill: #fff; }
+  .node.root rect.box { fill: var(--text); stroke: none; }
+  .node.root text { fill: var(--bg); font-weight: 700; font-size: 15px; }
+  .node { cursor: pointer; }
+  .node.sel rect.box { stroke: var(--accent) !important; stroke-width: 3; }
+  .node.match rect.hl { fill: none; stroke: var(--hl); stroke-width: 6; opacity: .9; }
+  .node.st-new rect.box { stroke: var(--new) !important; stroke-dasharray: 5 3; stroke-width: 2.5; }
+  .node.st-moved rect.box { stroke: var(--moved) !important; stroke-width: 2.5; }
+  .node.st-renamed rect.box { stroke: var(--renamed) !important; stroke-width: 2.5; }
+  .node.st-both rect.box { stroke: var(--both) !important; stroke-width: 2.5; }
+  .node.st-deleted rect.box { stroke: var(--deleted) !important; stroke-dasharray: 4 3; stroke-width: 2; }
+  .node.st-deleted { opacity: .65; }
+  .node.st-deleted text { text-decoration: line-through; }
+  .node.stale rect.box { fill: var(--stale-bg) !important; }
+  .node.stale:not(.sel):not([class*="st-"]) rect.box { stroke: var(--stale) !important; stroke-dasharray: 2 2; }
+  .node.stale text { fill: var(--stale) !important; font-style: italic; }
+  .stalectl { display: flex; align-items: center; gap: 5px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; font-size: 13px; }
+  .stalectl input[type=number] { width: 52px; padding: 2px 4px; }
+  .pill.stale { background: var(--stale); }
+  .stale-list { max-height: 260px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px !important; }
+  .stale-list li span:first-child { word-break: break-all; margin-right: 8px; }
+  .node.drop rect.box { stroke: var(--accent) !important; stroke-width: 4; stroke-dasharray: none; }
+  .node .err { fill: var(--deleted); font-size: 11px; }
+  .badge circle { fill: var(--panel); stroke-width: 1.5; }
+  .badge text { font-size: 10px; fill: var(--muted); text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+  .badge { cursor: pointer; }
+  .stopbadge { cursor: default; }
+  .stopbadge rect { fill: var(--bg); stroke-width: 1.5; stroke-dasharray: 3 2; }
+  .stopbadge text { font-size: 10px; }
+  .stat-list li button { padding: 0 6px; font-size: 11px; flex: none; }
+  .stat-list a { color: var(--accent); text-decoration: none; word-break: break-all; margin-right: 6px; }
+  #ghost { position: fixed; pointer-events: none; background: var(--accent); color: #fff; padding: 3px 9px; border-radius: 5px; font-size: 13px; display: none; z-index: 10; }
+
+  body.side-collapsed aside { display: none !important; }
+  .reveal { border: none; background: none; padding: 0 4px; cursor: pointer; font-size: 13px; opacity: .75; }
+  .reveal:hover { opacity: 1; }
+  @media print { .reveal { display: none; } }
+  aside { width: 320px; flex: none; background: var(--panel); border-left: 1px solid var(--line); overflow: auto; padding: 14px; }
+  aside h3 { margin: 0 0 4px; font-size: 15px; word-break: break-word; }
+  aside .path { font-family: Consolas, monospace; font-size: 12px; color: var(--muted); word-break: break-all; margin-bottom: 10px; }
+  aside dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; margin: 10px 0; font-size: 13px; }
+  aside dt { color: var(--muted); }
+  aside dd { margin: 0; }
+  aside .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 12px 0; }
+  aside .section { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 12px; }
+  aside .section h4 { margin: 0 0 8px; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  aside textarea { width: 100%; min-height: 64px; resize: vertical; }
+  .pill { display: inline-block; font-size: 11px; font-weight: 600; border-radius: 99px; padding: 1px 8px; color: #fff; margin-right: 4px; }
+  .pill.new { background: var(--new); } .pill.moved { background: var(--moved); } .pill.renamed { background: var(--renamed); }
+  .pill.both { background: var(--both); } .pill.deleted { background: var(--deleted); } .pill.temp { background: var(--muted); }
+  .muted { color: var(--muted); }
+  .small { font-size: 12px; }
+  .kbd { font-family: Consolas, monospace; font-size: 11px; border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; }
+  .stat-list { list-style: none; padding: 0; margin: 0; font-size: 13px; }
+  .stat-list li { display: flex; justify-content: space-between; padding: 2px 0; }
+  .warn { color: var(--deleted); }
+
+  /* Plan */
+  #plan { flex: 1; overflow: auto; padding: 24px; display: none; }
+  #plan .doc { max-width: 880px; margin: 0 auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 28px 34px; }
+  #plan h2 { margin-top: 0; }
+  #plan code { font-family: Consolas, monospace; font-size: 12.5px; background: var(--bg); padding: 1px 4px; border-radius: 3px; word-break: break-all; }
+  #plan pre { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; font-size: 12.5px; overflow-x: auto; margin: 6px 0 0; }
+  #plan .summary { display: flex; gap: 10px; flex-wrap: wrap; margin: 14px 0; }
+  #plan .summary div { border: 1px solid var(--line); border-radius: 8px; padding: 8px 14px; min-width: 100px; }
+  #plan .summary b { display: block; font-size: 22px; }
+  #plan ol.steps { padding: 0; list-style: none; counter-reset: s; }
+  #plan ol.steps li { border-top: 1px solid var(--line); padding: 10px 0 10px 64px; position: relative; counter-increment: s; }
+  #plan ol.steps li::before { content: counter(s) "."; position: absolute; left: 28px; top: 10px; font-weight: 600; color: var(--muted); }
+  #plan ol.steps li input[type=checkbox] { position: absolute; left: 4px; top: 13px; width: 16px; height: 16px; }
+  #plan ol.steps li.done > .body { opacity: .5; text-decoration: line-through; }
+  #plan .note { margin-top: 4px; font-size: 13px; color: var(--muted); font-style: italic; }
+  #plan .stepwarn { margin-top: 4px; font-size: 13px; color: var(--deleted); }
+  #plan .plan-tools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 18px; }
+
+  dialog { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text); padding: 18px; width: 380px; }
+  dialog::backdrop { background: rgba(0,0,0,.35); }
+  dialog h3 { margin: 0 0 10px; font-size: 15px; }
+  dialog input { width: 100%; }
+  dialog .err { color: var(--deleted); font-size: 12px; min-height: 18px; margin-top: 4px; }
+  dialog .row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+  #toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 8px 16px; border-radius: 8px; font-size: 13px; display: none; z-index: 20; max-width: 80vw; }
+  #loading { position: absolute; inset: 0; background: color-mix(in srgb, var(--bg) 70%, transparent); display: none; align-items: center; justify-content: center; font-size: 15px; z-index: 5; }
+
+  @media (max-width: 800px) { aside { display: none; } }
+  @media print {
+    header, nav.tabs, #stage, aside, .plan-tools, #plan ol.steps li input { display: none !important; }
+    body, #plan { background: #fff; color: #000; display: block !important; padding: 0; overflow: visible; }
+    #plan .doc { border: none; padding: 0; max-width: none; }
+    #plan ol.steps li { padding-left: 34px; break-inside: avoid; }
+    #plan ol.steps li::before { left: 0; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>📁 Folder Map</h1>
+  <input id="pathInput" type="text" placeholder="Folder path to audit, e.g.  S:\Projects   or   \\server\share\Jobs" list="recentPaths" spellcheck="false">
+  <button id="browseBtn" title="Pick the folder with the Windows folder dialog">📁 Browse…</button>
+  <datalist id="recentPaths"></datalist>
+  <label title="How many folder levels deep to scan">Depth <input id="depthInput" type="number" min="1" max="40" value="8"></label>
+  <label title="Skip folders starting with . $ ~ and System Volume Information / $Recycle.Bin"><input id="skipHidden" type="checkbox" checked> Skip system folders</label>
+  <label title="Read each file's created/modified date so stale folders can be found (a little slower on big network shares). File names are still never shown."><input id="datesChk" type="checkbox" checked> Check dates</label>
+  <button id="scanBtn" class="primary">Scan</button>
+  <button id="openBtn" title="Open a previously saved .foldermap.json project">Open project…</button>
+  <button id="saveBtn" title="Save (Ctrl+S)" disabled>Save</button>
+  <button id="saveAsBtn" title="Save a copy to a new file (Ctrl+Shift+S)" disabled>Save as…</button>
+  <span id="projName" class="readonly-tag" style="display:none"></span>
+  <input id="openFile" type="file" accept=".json" hidden>
+  <span class="readonly-tag" title="This app only reads folder names. It never creates, moves, renames or deletes anything.">🔒 Read-only</span>
+</header>
+
+<nav class="tabs">
+  <button data-view="current" class="active">Current structure</button>
+  <button data-view="draft">Draft structure</button>
+  <button data-view="plan">Change plan <span id="planCount" class="muted"></span></button>
+  <span class="spacer"></span>
+  <span class="tab-tools"><button id="sideToggle" title="Show / hide the side panel">⇥ Hide panel</button></span>
+  <span class="tab-tools" id="draftTools" style="display:none">
+    <button id="undoBtn" disabled title="Undo (Ctrl+Z)">↶ Undo</button>
+    <button id="resetBtn" class="danger" title="Discard the draft and start again from the current structure">Reset draft</button>
+  </span>
+</nav>
+
+<main>
+  <div id="stage">
+    <svg id="canvas"><g id="viewport"><g id="links"></g><g id="nodes"></g></g></svg>
+    <div class="toolbar">
+      <div class="grp" id="layoutGrp">
+        <button data-layout="balanced" class="on" title="Mind-map: branches on both sides">Mind map</button>
+        <button data-layout="right" title="Tree: everything flows left to right">Tree</button>
+      </div>
+      <div class="grp" id="levelGrp" title="Expand to level">
+        <button data-level="1">1</button><button data-level="2">2</button><button data-level="3">3</button><button data-level="99">All</button>
+      </div>
+      <div class="grp" id="stepGrp">
+        <button data-step="-1" title="Show one level less (numpad −)">−1</button>
+        <span id="levelInfo" title="Levels currently open / deepest level"></span>
+        <button data-step="1" title="Show one level more (numpad +)">+1</button>
+      </div>
+      <button id="fitBtn" title="Fit to screen">⤢ Fit</button>
+      <input id="searchInput" type="search" placeholder="Search folders… (Enter = next)">
+      <select id="highlightSel" title="Highlight folders for auditing">
+        <option value="">Highlight…</option>
+        <option value="empty">Empty folders (no files or subfolders)</option>
+        <option value="nofiles">Folders with no files directly inside</option>
+        <option value="deep">Deeper than 5 levels</option>
+        <option value="long">Long paths (over 200 characters)</option>
+        <option value="dupes">Same name used in several places</option>
+        <option value="errors">Couldn't be read (access denied etc.)</option>
+        <option value="many">50+ subfolders directly inside</option>
+        <option value="stopped">Marked "don't show deeper"</option>
+        <option value="stale">Stale folders (top of each stale branch)</option>
+        <option value="changed">Changed in draft</option>
+      </select>
+      <label class="stalectl" title="Grey out folders where nothing inside has been created or modified in this many months">
+        <input id="staleToggle" type="checkbox" checked> Stale after <input id="staleMonths" type="number" min="1" max="600" value="12"> months
+      </label>
+      <span id="matchInfo" style="display:none"></span>
+      <button id="selectFound" style="display:none" title="Select every folder that was found">Select all found</button>
+    </div>
+    <div id="banner"></div>
+    <div class="legend" id="legend" style="display:none"></div>
+    <div id="empty"><div>
+      <h2>Map a folder structure</h2>
+      <p>Enter a folder path above and press <b>Scan</b>. Only folder names are read — files are never listed, and nothing on disk is ever changed.</p>
+      <p class="small">Then use <b>Draft structure</b> to sketch the new layout (add, rename, drag to move, delete) and <b>Change plan</b> for the step-by-step instructions to carry it out.</p>
+    </div></div>
+    <div id="loading">Scanning folders…</div>
+  </div>
+  <section id="plan"></section>
+  <aside id="side"></aside>
+</main>
+
+<div id="ghost"></div>
+<div id="toast"></div>
+<dialog id="dlg">
+  <form method="dialog" id="dlgForm">
+    <h3 id="dlgTitle"></h3>
+    <input id="dlgInput" type="text" spellcheck="false" autocomplete="off">
+    <div class="err" id="dlgErr"></div>
+    <div class="row"><button value="cancel" type="button" id="dlgCancel">Cancel</button><button class="primary" value="ok" id="dlgOk">OK</button></div>
+  </form>
+</dialog>
+
+<script>
+'use strict';
+// ---------------------------------------------------------------------------
+// State
+// ---------------------------------------------------------------------------
+let scan = null;            // { rootPath, root, stats, scannedAt }
+let origIndex = new Map();  // origId -> { node, parentId, abs, depth }
+let draft = null;           // { root: draftNode, nextId }
+let draftIndex = new Map(); // key -> { node, parent, depth }
+let draftOrig = new Map();  // origId -> draft key
+let view = 'current';
+let layoutMode = 'balanced';
+const collapsed = { current: new Set(), draft: new Set() };
+const levels = { current: 2, draft: 2 };  // how many levels the expand buttons last opened
+const selected = { current: null, draft: null };
+const transforms = { current: null, draft: null };
+let T = { x: 0, y: 0, k: 1 };
+let positions = new Map();   // key -> laid out position (last render)
+let history = [];
+let moveSource = null;        // array of draft keys waiting for a destination click
+const multi = { current: new Set(), draft: new Set() }; // every selected key (selected[view] is the last one clicked)
+
+function selectOnly(key, v = view) { selected[v] = key || null; multi[v] = new Set(key ? [key] : []); }
+function toggleSelect(key) {
+  const set = multi[view];
+  if (set.has(key)) { set.delete(key); selected[view] = [...set].pop() || null; }
+  else { set.add(key); selected[view] = key; }
+}
+function selectionKeys() { return [...multi[view]].filter((k) => entryOf(k)); }
+// Drop keys whose ancestor is also in the list (acting on the ancestor already covers them).
+function topmost(keys) {
+  const set = new Set(keys);
+  return keys.filter((k) => { for (let e = entryOf(k); e && e.parent; e = entryOf(e.parent.key)) if (set.has(e.parent.key)) return false; return true; });
+}
+function origIdOfKey(key) { return view === 'draft' ? draftIndex.get(key)?.node.origId ?? null : key.slice(2); }
+let matches = [];            // keys
+let matchCursor = -1;
+let showCommands = false;
+let planChecks = {};
+let stops = new Set();       // origIds of folders marked "don't show deeper"
+
+const $ = (id) => document.getElementById(id);
+const svg = $('canvas'), vp = $('viewport');
+const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+const lc = (s) => s.toLowerCase();
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const PALETTE = ['#4f7cff', '#e8590c', '#2f9e44', '#ae3ec9', '#1098ad', '#f08c00', '#d6336c', '#5c940d', '#7048e8', '#0c8599', '#c2255c', '#3b5bdb'];
+
+function joinPath(parent, name) { return /[\\/]$/.test(parent) ? parent + name : parent + '\\' + name; }
+function parentOf(p) {
+  const i = p.lastIndexOf('\\');
+  if (i < 0) return p;
+  const r = p.slice(0, i);
+  return /^[A-Za-z]:$/.test(r) ? r + '\\' : r;
+}
+function baseOf(p) { return p.slice(p.lastIndexOf('\\') + 1); }
+function plural(n, word) { return `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`; }
+
+function toast(msg, ms = 3200) {
+  const t = $('toast'); t.textContent = msg; t.style.display = 'block';
+  clearTimeout(toast.timer); toast.timer = setTimeout(() => (t.style.display = 'none'), ms);
+}
+
+// ---------------------------------------------------------------------------
+// Loading a scan
+// ---------------------------------------------------------------------------
+async function doScan() {
+  const p = $('pathInput').value.trim().replace(/^"(.*)"$/, '$1');
+  if (!p) { $('pathInput').focus(); return; }
+  // Rescanning the same folder keeps the draft, marks and ticks (matched up by folder path).
+  const same = scan && normPath(scan.rootPath) === normPath(p);
+  if (!same && !confirmDiscard()) return;
+  $('loading').style.display = 'flex';
+  try {
+    const stopAt = same ? [...stops] : [];
+    const res = await fetch('/api/scan', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: p, maxDepth: +$('depthInput').value, skipHidden: $('skipHidden').checked, dates: $('datesChk').checked, stopAt }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    rememberPath(data.rootPath);
+    const wasDirty = dirty;
+    if (same) loadScan(data, { draft, stops: [...stops], checks: planChecks });
+    else { projectFile = null; loadScan(data, {}); }
+    setDirty(!!(same && wasDirty));
+    const s = data.stats;
+    let msg = `Scanned ${plural(s.folders - 1, 'folder')} in ${(s.ms / 1000).toFixed(1)}s`;
+    if (s.errors) msg += ` · ${s.errors} couldn't be read`;
+    if (s.depthLimited) msg += ' · some deeper levels not scanned (raise Depth)';
+    if (s.capped) msg += ' · stopped at 50,000 folders';
+    if (s.stopped) msg += ` · ${s.stopped} marked folder(s) not looked inside`;
+    toast(msg, 5000);
+  } catch (err) {
+    toast(err.message.includes('Failed to fetch') ? 'Cannot reach the Folder Map server. Is start.bat still running?' : err.message, 6000);
+  } finally {
+    $('loading').style.display = 'none';
+  }
+}
+
+// Everything the user decides (draft, "don't show deeper" marks, ticked steps, stale threshold) lives
+// only in memory and in the project file - never in browser storage.
+function loadScan(data, saved) {
+  scan = data;
+  origIndex = new Map();
+  (function walk(n, parentId, abs, depth) {
+    n.key = 'o:' + n.id;
+    origIndex.set(n.id, { node: n, parentId, abs, depth });
+    for (const c of n.children) walk(c, n.id, joinPath(abs, c.name), depth + 1);
+  })(scan.root, null, scan.rootPath, 0);
+
+  computeActivity();
+  $('pathInput').value = scan.rootPath;
+  history = []; moveSource = null; matches = [];
+  selectOnly(null, 'current'); selectOnly(null, 'draft');
+  transforms.current = transforms.draft = null;
+  planChecks = { ...(saved.checks || {}) };
+  stops = new Set((saved.stops || []).filter((id) => origIndex.has(id)));
+  draft = saved.draft ? sanitizeDraft(saved.draft) : null;
+  if (draft) reindexDraft();
+
+  collapseToLevel('current', 2);
+  if (draft) collapseToLevel('draft', 2);
+  $('saveBtn').disabled = $('saveAsBtn').disabled = false;
+  $('empty').style.display = 'none';
+  setView(view === 'plan' ? 'current' : view, true);
+  updatePlanCount();
+}
+
+// Newest created/modified date anywhere inside each folder, and whether that is incomplete
+// (some of it wasn't scanned or couldn't be read, so it might really be newer).
+function computeActivity() {
+  (function walk(n) {
+    let newest = n.mtime || 0;
+    let partial = n.datesOnly ? !!(n.datePartial || !n.mtime) : !!(n.unscanned || n.error || n.dateErrors || !n.mtime);
+    for (const c of n.children) { walk(c); newest = Math.max(newest, c._newest); partial = partial || c._partial; }
+    n._newest = newest; n._partial = partial;
+  })(scan.root);
+}
+
+let staleOn = true, staleMonths = 12;
+function staleCutoff() { const d = new Date(); d.setMonth(d.getMonth() - staleMonths); return d.getTime(); }
+function origNodeOf(key) {
+  if (view === 'draft') { const n = draftIndex.get(key)?.node; return n && n.origId !== null ? origIndex.get(n.origId).node : null; }
+  return origIndex.get(key.slice(2))?.node || null;
+}
+// Stale = we saw every part of it, and nothing in it was created or modified since the cutoff.
+function isStaleNode(o) { return !!(scan && scan.dates && o && o.id !== '' && !o._partial && o._newest && o._newest < staleCutoff()); }
+function isStale(key) { return staleOn && isStaleNode(origNodeOf(key)); }
+function monthsAgo(t) { return Math.max(0, Math.floor((Date.now() - t) / (30.44 * 864e5))); }
+function activityText(o) {
+  if (!scan.dates) return 'not checked (tick "Check dates" and scan again)';
+  if (!o._newest) return 'unknown';
+  const m = monthsAgo(o._newest);
+  return `${new Date(o._newest).toLocaleDateString()} (${m < 1 ? 'this month' : m === 1 ? '1 month ago' : m + ' months ago'})${o._partial ? ' or later — not all of it was scanned' : ''}`;
+}
+
+// Drop references to folders that no longer exist in the latest scan.
+function sanitizeDraft(d) {
+  let lost = 0;
+  (function walk(n) {
+    if (n.origId !== null && !origIndex.has(n.origId)) { n.origId = null; n.key = 'n:' + d.nextId++; lost++; }
+    n.children.forEach(walk);
+  })(d.root);
+  d.root.origId = ''; d.root.key = 'o:'; d.root.name = scan.root.name;
+  if (lost) setTimeout(() => toast(`${lost} folder(s) in your draft no longer exist on disk — they are now shown as new folders.`, 7000), 400);
+  return d;
+}
+
+function rememberPath(p) {
+  let list = [];
+  try { list = JSON.parse(localStorage.getItem('fm:recent') || '[]'); } catch {}
+  list = [p, ...list.filter((x) => lc(x) !== lc(p))].slice(0, 12);
+  try { localStorage.setItem('fm:recent', JSON.stringify(list)); } catch {}
+  renderRecent(list);
+}
+function renderRecent(list) {
+  if (!list) { try { list = JSON.parse(localStorage.getItem('fm:recent') || '[]'); } catch { list = []; } }
+  $('recentPaths').innerHTML = list.map((p) => `<option value="${esc(p)}">`).join('');
+}
+
+function normPath(p) { p = lc(p.trim()); return /^[a-z]:[\\/]?$/.test(p) ? p.slice(0, 2) + '\\' : p.replace(/[\\/]+$/, ''); }
+// Unsaved changes: anything the user has decided since the project was last saved or opened.
+let dirty = false;
+function setDirty(v) { dirty = v; updateSaveUI(); }
+function updateSaveUI() {
+  $('saveBtn').textContent = dirty ? 'Save •' : 'Save';
+  $('saveBtn').title = (dirty ? 'You have unsaved changes. ' : '') +
+    (projectFile?.handle ? `Save over ${projectFile.name} (Ctrl+S)` : 'Save the scan, draft and settings to a project file (Ctrl+S)');
+  const pn = $('projName');
+  pn.style.display = projectFile ? '' : 'none';
+  pn.textContent = projectFile ? '📄 ' + projectFile.name + (dirty ? ' •' : '') : '';
+  pn.title = projectFile?.handle ? 'Save writes to this file' : 'Opened from this file. This browser can\'t write back to it, so Save downloads a new copy';
+}
+function confirmDiscard() {
+  return !dirty || confirm('You have unsaved changes (draft, "don\'t show deeper" marks, ticked steps or stale setting).\n\nDiscard them? Choose Cancel, then "Save", to keep them.');
+}
+window.addEventListener('beforeunload', (e) => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+// Older versions kept drafts and settings in browser storage; remove them.
+try {
+  for (const k of Object.keys(localStorage)) if (/^fm:(draft|stops|checks|stale)(:|$)/.test(k)) localStorage.removeItem(k);
+} catch {}
+
+// ---------------------------------------------------------------------------
+// Draft model
+// ---------------------------------------------------------------------------
+function newDraftFromCurrent() {
+  const copy = (n) => ({ key: 'o:' + n.id, name: n.name, origId: n.id, note: '', children: n.children.map(copy) });
+  draft = { root: copy(scan.root), nextId: 1 };
+  collapsed.draft = new Set(collapsed.current);
+  levels.draft = levels.current;
+  transforms.draft = transforms.current ? { ...transforms.current } : null;
+  history = [];
+  reindexDraft();
+  updatePlanCount(); // an untouched copy isn't an unsaved change
+}
+
+function reindexDraft() {
+  draftIndex = new Map(); draftOrig = new Map();
+  (function walk(n, parent, depth) {
+    draftIndex.set(n.key, { node: n, parent, depth });
+    if (n.origId !== null) draftOrig.set(n.origId, n.key);
+    n.children.sort((a, b) => collator.compare(a.name, b.name));
+    for (const c of n.children) walk(c, n, depth + 1);
+  })(draft.root, null, 0);
+}
+
+function persistDraft() { setDirty(true); updatePlanCount(); }
+
+function checkpoint() {
+  history.push(JSON.stringify(draft));
+  if (history.length > 100) history.shift();
+  $('undoBtn').disabled = false;
+}
+function undo() {
+  if (!history.length) return;
+  draft = JSON.parse(history.pop());
+  reindexDraft(); persistDraft();
+  $('undoBtn').disabled = !history.length;
+  multi.draft = new Set([...multi.draft].filter((k) => draftIndex.has(k)));
+  if (selected.draft && !draftIndex.has(selected.draft)) selected.draft = [...multi.draft].pop() || null;
+  render(); renderSide();
+}
+
+function draftPath(key) {
+  const parts = [];
+  for (let e = draftIndex.get(key); e && e.parent; e = draftIndex.get(e.parent.key)) parts.unshift(e.node.name);
+  return parts.reduce(joinPath, scan.rootPath);
+}
+
+const INVALID = /[<>:"/\\|?*\x00-\x1f]/;
+const RESERVED = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$/i;
+function validateName(name, parentNode, selfKey) {
+  if (!name) return 'Please enter a name.';
+  if (INVALID.test(name)) return 'Folder names can\'t contain  < > : " / \\ | ? *';
+  if (/[ .]$/.test(name)) return 'Folder names can\'t end with a space or a full stop.';
+  if (RESERVED.test(name)) return `"${name}" is a reserved name in Windows.`;
+  if (parentNode.children.some((c) => c.key !== selfKey && lc(c.name) === lc(name))) return 'A folder with that name already exists here.';
+  return null;
+}
+
+function ask(title, value, validate) {
+  return new Promise((resolve) => {
+    const dlg = $('dlg'), input = $('dlgInput'), err = $('dlgErr');
+    $('dlgTitle').textContent = title; input.value = value || ''; err.textContent = '';
+    const finish = (v) => { cleanup(); dlg.close(); resolve(v); };
+    const onSubmit = (e) => {
+      e.preventDefault();
+      const v = input.value.trim();
+      const problem = validate ? validate(v) : null;
+      if (problem) { err.textContent = problem; return; }
+      finish(v);
+    };
+    const onCancel = () => finish(null);
+    const onClose = () => { cleanup(); resolve(null); };
+    function cleanup() {
+      $('dlgForm').removeEventListener('submit', onSubmit);
+      $('dlgCancel').removeEventListener('click', onCancel);
+      dlg.removeEventListener('cancel', onClose);
+    }
+    $('dlgForm').addEventListener('submit', onSubmit);
+    $('dlgCancel').addEventListener('click', onCancel);
+    dlg.addEventListener('cancel', onClose);
+    dlg.showModal(); input.focus(); input.select();
+  });
+}
+
+async function addFolder(parentKey) {
+  const parent = draftIndex.get(parentKey).node;
+  const name = await ask(`New folder inside "${parent.name}"`, 'New folder', (v) => validateName(v, parent, null));
+  if (!name) return;
+  checkpoint();
+  const node = { key: 'n:' + draft.nextId++, name, origId: null, note: '', children: [] };
+  parent.children.push(node);
+  collapsed.draft.delete(parentKey);
+  reindexDraft(); persistDraft();
+  selectOnly(node.key, 'draft');
+  render(); ensureVisible(node.key); renderSide();
+}
+
+async function renameFolder(key) {
+  const e = draftIndex.get(key);
+  if (!e || !e.parent) return;
+  const name = await ask(`Rename "${e.node.name}"`, e.node.name, (v) => validateName(v, e.parent, key));
+  if (!name || name === e.node.name) return;
+  checkpoint();
+  e.node.name = name;
+  reindexDraft(); persistDraft(); render(); renderSide();
+}
+
+function countDraft(n) { return n.children.reduce((s, c) => s + 1 + countDraft(c), 0); }
+
+function deleteFolder(key) { deleteFolders([key]); }
+function deleteFolders(keys) {
+  keys = topmost(keys.filter((k) => draftIndex.get(k)?.parent));
+  if (!keys.length) return;
+  const entries = keys.map((k) => draftIndex.get(k));
+  const sub = entries.reduce((s, e) => s + countDraft(e.node), 0);
+  const what = keys.length === 1 ? `"${entries[0].node.name}"` : plural(keys.length, 'folder');
+  const msg = sub
+    ? `Remove ${what} and ${plural(sub, 'subfolder')} inside from the draft?\n\nTip: move any subfolders you want to keep somewhere else first.`
+    : `Remove ${what} from the draft?`;
+  if (!confirm(msg)) return;
+  checkpoint();
+  for (const e of entries) e.parent.children = e.parent.children.filter((c) => c !== e.node);
+  reindexDraft(); persistDraft();
+  selectOnly(keys.length === 1 && draftIndex.has(entries[0].parent.key) ? entries[0].parent.key : null, 'draft');
+  render(); renderSide();
+  if (keys.length > 1) toast(`Removed ${plural(keys.length, 'folder')} from the draft.`);
+}
+
+function isInside(key, ancestorKey) {
+  for (let e = draftIndex.get(key); e; e = e.parent && draftIndex.get(e.parent.key)) if (e.node.key === ancestorKey) return true;
+  return false;
+}
+
+function moveFolder(srcKey, destKey) { moveFolders([srcKey], destKey); }
+function moveFolders(keys, destKey) {
+  moveSource = null; showBanner('');
+  const dest = draftIndex.get(destKey);
+  keys = topmost(keys.filter((k) => draftIndex.get(k)?.parent));
+  if (!dest || !keys.length) return;
+  const ok = [], skipped = [];
+  const taken = new Set(dest.node.children.map((c) => lc(c.name)));
+  for (const k of keys) {
+    const src = draftIndex.get(k), name = src.node.name;
+    if (src.parent.key === destKey) skipped.push(`"${name}" is already in that folder`);
+    else if (k === destKey || isInside(destKey, k)) skipped.push(`"${name}" can't go inside itself`);
+    else if (taken.has(lc(name))) skipped.push(`"${dest.node.name}" already has a folder called "${name}" — rename one first`);
+    else { ok.push(src); taken.add(lc(name)); }
+  }
+  if (!ok.length) return toast(skipped.length === 1 ? skipped[0].replace(/^./, (c) => c.toUpperCase()) + '.' : `Nothing moved: ${skipped.join('; ')}.`, 6000);
+  checkpoint();
+  for (const src of ok) {
+    src.parent.children = src.parent.children.filter((c) => c !== src.node);
+    dest.node.children.push(src.node);
+  }
+  collapsed.draft.delete(destKey);
+  reindexDraft(); persistDraft();
+  if (ok.length === 1) selectOnly(ok[0].node.key, 'draft');
+  else { multi.draft = new Set(ok.map((e) => e.node.key)); selected.draft = ok[ok.length - 1].node.key; }
+  render(); ensureVisible(ok[0].node.key); renderSide();
+  const what = ok.length === 1 ? `"${ok[0].node.name}"` : plural(ok.length, 'folder');
+  toast(`Moved ${what} into "${dest.node.name}".` + (skipped.length ? ` Skipped ${skipped.length}: ${skipped.join('; ')}.` : ''), skipped.length ? 7000 : 3200);
+}
+
+function startMove(keys) {
+  keys = topmost([].concat(keys).filter((k) => draftIndex.get(k)?.parent));
+  if (!keys.length) return;
+  moveSource = keys;
+  const what = keys.length === 1 ? `"${draftIndex.get(keys[0]).node.name}"` : plural(keys.length, 'folder');
+  showBanner(`Click the folder to move ${what} into · Esc to cancel`);
+}
+function showBanner(text) { const b = $('banner'); b.textContent = text; b.style.display = text ? 'block' : 'none'; }
+
+// Status of a draft node relative to the original structure.
+function draftStatus(key) {
+  const e = draftIndex.get(key);
+  if (!e || !e.parent) return null;
+  if (e.node.origId === null) return 'new';
+  const o = origIndex.get(e.node.origId);
+  const moved = e.parent.origId !== o.parentId;
+  const renamed = e.node.name !== o.node.name;
+  return moved && renamed ? 'both' : moved ? 'moved' : renamed ? 'renamed' : null;
+}
+// Status of an original node given the draft.
+function currentStatus(origId) {
+  if (!draft || origId === '') return null;
+  const dk = draftOrig.get(origId);
+  if (!dk) return 'deleted';
+  return draftStatus(dk);
+}
+
+// ---------------------------------------------------------------------------
+// Tree accessors per view
+// ---------------------------------------------------------------------------
+function treeRoot() { return view === 'draft' ? draft.root : scan.root; }
+function entryOf(key) {
+  if (view === 'draft') return draftIndex.get(key);
+  const o = origIndex.get(key.slice(2));
+  return o && { node: o.node, parent: o.parentId === null ? null : origIndex.get(o.parentId).node, depth: o.depth };
+}
+function pathOf(key) { return view === 'draft' ? draftPath(key) : origIndex.get(key.slice(2)).abs; }
+function statusOf(key) { return view === 'draft' ? draftStatus(key) : currentStatus(key.slice(2)); }
+function allNodes(root) { const out = []; (function w(n) { out.push(n); n.children.forEach(w); })(root); return out; }
+function isStopped(n) {
+  const id = view === 'draft' ? n.origId : n.id;
+  return id !== null && id !== undefined && stops.has(id);
+}
+function visibleChildren(n) { return collapsed[view].has(n.key) || isStopped(n) ? [] : n.children; }
+// Everything that can be shown (i.e. not inside a "don't show deeper" folder).
+function reachableNodes(root) {
+  const out = [];
+  (function w(n) { out.push(n); if (!isStopped(n)) n.children.forEach(w); })(root);
+  return out;
+}
+
+function setStops(origIds, on) {
+  origIds = origIds.filter((id) => id !== null && id !== '' && origIndex.has(id));
+  if (!origIds.length) return toast('Only existing folders can be marked (not the top folder or new draft folders).');
+  for (const id of origIds) on ? stops.add(id) : stops.delete(id);
+  setDirty(true);
+  toast(on ? `${plural(origIds.length, 'folder')} will no longer show deeper levels.` : `Showing deeper levels again for ${plural(origIds.length, 'folder')}.` +
+    (origIds.some((id) => origIndex.get(id).node.children.some((c) => c.unscanned)) ? ' Press Scan to load what was skipped.' : ''), 5000);
+  if ($('searchInput').value || $('highlightSel').value) computeMatches(); else render();
+  renderSide();
+}
+
+function setStop(origId, on) {
+  if (on) stops.add(origId); else stops.delete(origId);
+  setDirty(true);
+  if (!on) {
+    const o = origIndex.get(origId);
+    if (o && o.node.children.some((c) => c.unscanned)) toast('Press Scan again to see the deeper levels inside this folder.', 5000);
+  }
+  if ($('searchInput').value || $('highlightSel').value) computeMatches(); else render();
+  renderSide();
+}
+
+// Deepest level that can be shown (folders inside "don't show deeper" folders don't count).
+function maxLevel(which) {
+  const root = which === 'draft' ? draft.root : scan.root;
+  let max = 0;
+  (function walk(n, d) {
+    max = Math.max(max, d);
+    const id = which === 'draft' ? n.origId : n.id;
+    if (d > 0 && id !== null && stops.has(id)) return;
+    n.children.forEach((c) => walk(c, d + 1));
+  })(root, 0);
+  return Math.max(max, 1);
+}
+
+function collapseToLevel(which, level) {
+  const root = which === 'draft' ? draft.root : scan.root;
+  levels[which] = Math.min(level, maxLevel(which));
+  const set = new Set();
+  (function walk(n, d) { if (d >= level && n.children.length) set.add(n.key); n.children.forEach((c) => walk(c, d + 1)); })(root, 0);
+  collapsed[which] = set;
+}
+function expandTo(key) {
+  for (let e = entryOf(key); e && e.parent; e = entryOf(e.parent.key)) collapsed[view].delete(e.parent.key);
+}
+
+// ---------------------------------------------------------------------------
+// Layout + rendering (SVG mind map)
+// ---------------------------------------------------------------------------
+const measureCtx = document.createElement('canvas').getContext('2d');
+const widthCache = new Map();
+function textWidth(s, font) {
+  const k = font + '|' + s;
+  if (!widthCache.has(k)) { measureCtx.font = font; widthCache.set(k, measureCtx.measureText(s).width); }
+  return widthCache.get(k);
+}
+const FONT = '13px system-ui, "Segoe UI", sans-serif', FONT_B = '600 13px system-ui, "Segoe UI", sans-serif', FONT_ROOT = '700 15px system-ui, "Segoe UI", sans-serif';
+function label(n) { return n.name.length > 42 ? n.name.slice(0, 40) + '…' : n.name; }
+function leafCount(n) { const ch = visibleChildren(n); return ch.length ? ch.reduce((s, c) => s + leafCount(c), 0) : 1; }
+
+function layout(root) {
+  const ROW = 34, GAP = 60, GROUP_GAP = 12;
+  const out = [];
+  const rootW = textWidth(label(root), FONT_ROOT) + 36;
+  const rootPos = { node: root, key: root.key, x: -rootW / 2, y: 0, w: rootW, h: 38, side: 0, depth: 0, branch: -1 };
+  out.push(rootPos);
+
+  const kids = visibleChildren(root);
+  let right = kids, left = [];
+  if (layoutMode === 'balanced' && kids.length > 1) {
+    const leaves = kids.map(leafCount), total = leaves.reduce((a, b) => a + b, 0);
+    right = []; let acc = 0;
+    kids.forEach((k, i) => { if (acc < total / 2) { right.push(k); acc += leaves[i]; } else left.push(k); });
+  }
+
+  const placeSide = (list, dir, branchOffset) => {
+    const items = [], colW = [];
+    let nextY = 0;
+    const place = (n, depth, parent, branch) => {
+      const w = textWidth(label(n), depth === 1 ? FONT_B : FONT) + 26 + (n.error ? 16 : 0);
+      colW[depth] = Math.max(colW[depth] || 0, w);
+      const p = { node: n, key: n.key, w, h: 26, side: dir, depth, parent, branch };
+      items.push(p);
+      const ch = visibleChildren(n);
+      if (!ch.length) { p.y = nextY; nextY += ROW; }
+      else { const cs = ch.map((c) => place(c, depth + 1, p, branch)); p.y = (cs[0].y + cs[cs.length - 1].y) / 2; }
+      return p;
+    };
+    list.forEach((n, i) => { place(n, 1, rootPos, branchOffset + i); nextY += GROUP_GAP; });
+    const offset = -(nextY - ROW - GROUP_GAP) / 2;
+    const colStart = []; let acc = rootW / 2 + GAP;
+    for (let d = 1; d < colW.length; d++) { colStart[d] = acc; acc += colW[d] + GAP; }
+    for (const p of items) { p.y += offset; p.x = dir > 0 ? colStart[p.depth] : -colStart[p.depth] - p.w; }
+    out.push(...items);
+  };
+  placeSide(right, 1, 0);
+  placeSide(left, -1, right.length);
+  return out;
+}
+
+function render() {
+  if (!scan || view === 'plan') return;
+  const root = treeRoot();
+  const laid = layout(root);
+  positions = new Map(laid.map((p) => [p.key, p]));
+  const matchSet = new Set(matches);
+  let links = '', nodes = '';
+
+  for (const p of laid) {
+    const color = p.branch < 0 ? 'var(--text)' : PALETTE[p.branch % PALETTE.length];
+    if (p.parent) {
+      const pp = p.parent;
+      const x1 = p.side > 0 ? pp.x + pp.w : pp.x, x2 = p.side > 0 ? p.x : p.x + p.w;
+      const mx = (x1 + x2) / 2;
+      links += `<path class="link" stroke="${color}" d="M${x1},${pp.y} C${mx},${pp.y} ${mx},${p.y} ${x2},${p.y}"/>`;
+    }
+    const st = statusOf(p.key);
+    const cls = ['node', p.depth === 0 ? 'root' : p.depth === 1 ? 'd1' : '', st ? 'st-' + st : '',
+      multi[view].has(p.key) ? 'sel' : '', matchSet.has(p.key) ? 'match' : '', isStale(p.key) ? 'stale' : ''].join(' ');
+    const fill = p.depth === 1 ? `fill="${color}"` : '';
+    const stroke = p.depth >= 1 ? `stroke="${color}"` : '';
+    const h = p.h, w = p.w;
+    let g = `<g class="${cls}" data-key="${esc(p.key)}" transform="translate(${p.x},${p.y})">`;
+    if (matchSet.has(p.key)) g += `<rect class="hl" x="-3" y="${-h / 2 - 3}" width="${w + 6}" height="${h + 6}" rx="${h / 2 + 3}"/>`;
+    g += `<rect class="box" x="0" y="${-h / 2}" width="${w}" height="${h}" rx="${p.depth === 0 ? 10 : h / 2}" ${fill} ${stroke} ${p.depth === 1 ? 'style="fill:' + color + '"' : ''}/>`;
+    g += `<text x="${p.depth === 0 ? 18 : 13}" y="0">${esc(label(p.node))}</text>`;
+    if (p.node.error) g += `<text class="err" x="${w - 16}" y="0">⚠</text>`;
+    const on = origNodeOf(p.key);
+    const tip = on && scan.dates && on._newest ? `\nLast created/modified: ${new Date(on._newest).toLocaleDateString()}${on._partial ? ' or later' : ''}${isStale(p.key) ? ' (stale)' : ''}` : '';
+    g += `<title>${esc(p.node.name)}${p.node.error ? ' — could not be read: ' + esc(p.node.error) : ''}${esc(tip)}</title></g>`;
+    if (p.depth > 0 && isStopped(p.node)) {
+      const o = view === 'draft' ? origIndex.get(p.node.origId).node : p.node;
+      const n = o.children.length, nStale = staleOn ? o.children.filter(isStaleNode).length : 0;
+      const txt = `⊘ ${n.toLocaleString()}` + (nStale ? ` · ${nStale.toLocaleString()} stale` : '');
+      const bw = textWidth(txt, '10px system-ui, "Segoe UI", sans-serif') + 14;
+      const bx = p.side > 0 ? p.x + w + 4 : p.x - 4 - bw;
+      g += `<g class="badge stopbadge" transform="translate(${bx},${p.y})"><rect x="0" y="-9" width="${bw}" height="18" rx="9" stroke="${color}"/><text x="${bw / 2}">${txt}</text><title>Not showing deeper levels: ${plural(n, 'subfolder')} hidden${nStale ? `, ${nStale} of them stale` : ''}. Select the folder for details.</title></g>`;
+    } else if (p.node.children.length && p.depth > 0) {
+      const isCol = collapsed[view].has(p.key);
+      const cx = p.side > 0 ? p.x + w + 1 : p.x - 1;
+      const txt = isCol ? (countAll(p.node) > 99 ? '99+' : countAll(p.node)) : '−';
+      const r = isCol ? 10 : 7;
+      g += `<g class="badge" data-key="${esc(p.key)}" transform="translate(${cx},${p.y})"><circle r="${r}" stroke="${color}"/><text>${txt}</text><title>${isCol ? 'Expand' : 'Collapse'}</title></g>`;
+    }
+    nodes += g;
+  }
+  $('links').innerHTML = links;
+  $('nodes').innerHTML = nodes;
+  if (!transforms[view]) fit(); else applyTransform();
+  renderLegend();
+  updateLevelUI();
+}
+function countAll(n) { return n.children.reduce((s, c) => s + 1 + countAll(c), 0); }
+
+function applyTransform() {
+  transforms[view] = T;
+  vp.setAttribute('transform', `translate(${T.x},${T.y}) scale(${T.k})`);
+}
+function fit() {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const p of positions.values()) { x0 = Math.min(x0, p.x - 14); x1 = Math.max(x1, p.x + p.w + 14); y0 = Math.min(y0, p.y - 20); y1 = Math.max(y1, p.y + 20); }
+  const W = svg.clientWidth, H = svg.clientHeight, padTop = 60, pad = 30;
+  const k = Math.min((W - pad * 2) / (x1 - x0), (H - padTop - pad) / (y1 - y0), 1.4);
+  T = { k, x: (W - (x1 - x0) * k) / 2 - x0 * k, y: padTop + (H - padTop - pad - (y1 - y0) * k) / 2 - y0 * k };
+  applyTransform();
+}
+function centerOn(key) {
+  const p = positions.get(key); if (!p) return;
+  T = { ...T, x: svg.clientWidth / 2 - (p.x + p.w / 2) * T.k, y: svg.clientHeight / 2 - p.y * T.k };
+  applyTransform();
+}
+
+function ensureVisible(key) {
+  const p = positions.get(key); if (!p) return;
+  const sx = p.x * T.k + T.x, sy = p.y * T.k + T.y, m = 40;
+  if (sx < m || sx + p.w * T.k > svg.clientWidth - m || sy < 60 || sy > svg.clientHeight - m) centerOn(key);
+}
+
+function toggle(key) {
+  const before = positions.get(key);
+  const set = collapsed[view];
+  set.has(key) ? set.delete(key) : set.add(key);
+  render();
+  const after = positions.get(key);
+  if (before && after) { // keep the clicked node still on screen
+    T = { ...T, x: T.x - (after.x - before.x) * T.k, y: T.y - (after.y - before.y) * T.k };
+    applyTransform();
+  }
+}
+
+function renderLegend() {
+  const lg = $('legend');
+  const staleItem = staleOn && scan.dates ? `<span><i style="border-color:var(--stale);border-style:dotted;background:var(--stale-bg)"></i>Stale (no changes in ${plural(staleMonths, 'month')})</span>` : '';
+  if (!draft) { lg.innerHTML = staleItem; lg.style.display = staleItem ? 'flex' : 'none'; return; }
+  const items = view === 'draft'
+    ? [['new', 'New folder'], ['moved', 'Moved'], ['renamed', 'Renamed'], ['both', 'Moved + renamed']]
+    : [['deleted', 'To be deleted'], ['moved', 'To be moved'], ['renamed', 'To be renamed'], ['both', 'Moved + renamed']];
+  lg.innerHTML = (view === 'current' ? '<span class="muted">Draft changes:</span>' : '') +
+    items.map(([k, t]) => `<span><i style="border-color:var(--${k});${k === 'new' || k === 'deleted' ? 'border-style:dashed' : ''}"></i>${t}</span>`).join('') + staleItem;
+  lg.style.display = 'flex';
+}
+
+// ---------------------------------------------------------------------------
+// Search + audit highlights
+// ---------------------------------------------------------------------------
+function computeMatches() {
+  if (!scan || view === 'plan') return;
+  const q = lc($('searchInput').value.trim());
+  const mode = $('highlightSel').value;
+  matches = []; matchCursor = -1;
+  if (!q && !mode) { $('matchInfo').style.display = 'none'; $('selectFound').style.display = 'none'; render(); return; }
+  const nodes = reachableNodes(treeRoot());
+  let dupNames = null;
+  if (mode === 'dupes') {
+    const counts = new Map();
+    for (const n of nodes) if (n !== treeRoot()) counts.set(lc(n.name), (counts.get(lc(n.name)) || 0) + 1);
+    dupNames = counts;
+  }
+  const origOf = (n) => (view === 'draft' ? (n.origId !== null ? origIndex.get(n.origId).node : null) : n);
+  for (const n of nodes) {
+    if (q && !lc(n.name).includes(q)) continue;
+    const o = origOf(n), e = entryOf(n.key);
+    let ok = true;
+    switch (mode) {
+      case 'empty': ok = !n.children.length && (o ? o.fileCount === 0 && !o.unscanned && !o.error : true); break;
+      case 'nofiles': ok = n !== treeRoot() && (o ? o.fileCount === 0 && !o.unscanned && !o.error : true); break;
+      case 'deep': ok = e.depth > 5; break;
+      case 'long': ok = pathOf(n.key).length > 200; break;
+      case 'dupes': ok = n !== treeRoot() && dupNames.get(lc(n.name)) > 1; break;
+      case 'errors': ok = !!(o && o.error); break;
+      case 'changed': ok = !!statusOf(n.key); break;
+      case 'many': ok = n.children.length >= 50; break;
+      case 'stopped': ok = isStopped(n); break;
+      case 'stale': ok = isStaleNode(o) && !(e.parent && isStaleNode(origNodeOf(e.parent.key))); break;
+    }
+    if (ok) matches.push(n.key);
+  }
+  matches.slice(0, 2000).forEach(expandTo);
+  $('matchInfo').textContent = matches.length ? `${matches.length.toLocaleString()} found` : 'none found';
+  $('matchInfo').style.display = 'inline';
+  $('selectFound').style.display = matches.length ? '' : 'none';
+  render();
+}
+function nextMatch() {
+  if (!matches.length) return;
+  matchCursor = (matchCursor + 1) % matches.length;
+  const key = matches[matchCursor];
+  expandTo(key); selectOnly(key); render(); centerOn(key); renderSide();
+  $('matchInfo').textContent = `${matchCursor + 1} of ${matches.length.toLocaleString()}`;
+}
+
+// ---------------------------------------------------------------------------
+// Side panel
+// ---------------------------------------------------------------------------
+function origSubtreeStats(n) {
+  let folders = n.deepFolders || 0, files = (n.fileCount || 0) + (n.deepFiles || 0), maxDepth = 0;
+  let partial = !!((n.unscanned && !n.datesOnly) || n.error || n.datePartial);
+  (function w(x, d) {
+    for (const c of x.children) {
+      folders += 1 + (c.deepFolders || 0); files += (c.fileCount || 0) + (c.deepFiles || 0);
+      if ((c.unscanned && !c.datesOnly) || c.error || c.datePartial) partial = true;
+      maxDepth = Math.max(maxDepth, d + 1); w(c, d + 1);
+    }
+  })(n, 0);
+  return { folders, files, maxDepth, partial };
+}
+
+const STATUS_TEXT = { new: 'New folder', moved: 'Moved', renamed: 'Renamed', both: 'Moved + renamed', deleted: 'Will be deleted' };
+
+function renderSide() {
+  const side = $('side');
+  if (!scan) { side.innerHTML = '<p class="muted">No folder scanned yet.</p>'; return; }
+  if (view === 'plan') { side.style.display = 'none'; return; }
+  side.style.display = '';
+  const key = selected[view];
+  const e = key && entryOf(key);
+  let html = '';
+
+  const sel = selectionKeys();
+  if (sel.length > 1) { side.innerHTML = bulkPanel(sel); return; }
+
+  if (!e) {
+    const s = scan.stats, all = [...origIndex.values()];
+    const empty = all.filter((o) => !o.node.children.length && o.node.fileCount === 0 && !o.node.unscanned && !o.node.error).length;
+    const deepest = Math.max(...all.map((o) => o.depth));
+    const longest = Math.max(...all.map((o) => o.abs.length));
+    html += `<h3>${esc(scan.root.name)}</h3><div class="path">${esc(scan.rootPath)}</div>
+      <button data-reveal="${esc(scan.rootPath)}" style="width:100%;margin-bottom:10px">📂 Open in Explorer</button>
+      <ul class="stat-list">
+        <li><span>Folders scanned</span><b>${(all.length - 1).toLocaleString()}</b></li>
+        <li><span>Deepest level</span><b>${deepest}</b></li>
+        <li><span>Empty folders</span><b>${empty.toLocaleString()}</b></li>
+        <li><span>Longest path</span><b>${longest} chars</b></li>
+        <li><span>Couldn't be read</span><b class="${s.errors ? 'warn' : ''}">${s.errors}</b></li>
+        ${scan.dates ? `<li><span>Stale branches (${staleMonths} mo)</span><b>${all.filter((o) => isStaleNode(o.node) && !isStaleNode(origIndex.get(o.parentId)?.node)).length.toLocaleString()}</b></li>` : ''}
+      </ul>
+      <p class="small muted">Scanned ${new Date(scan.scannedAt).toLocaleString()}${s.depthLimited ? '. Some folders deeper than the scan depth were not looked inside.' : '.'}</p>`;
+    if (stops.size) {
+      html += `<div class="section"><h4>Not showing deeper (${stops.size})</h4><ul class="stat-list">` +
+        [...stops].sort(collator.compare).map((id) => `<li><a href="#" data-goto="${esc(id)}" title="${esc(origIndex.get(id).abs)}">${esc(id)}</a><button data-unstop="${esc(id)}" title="Show deeper levels again">Show</button></li>`).join('') +
+        `</ul></div>`;
+    }
+    html += `<div class="section"><h4>How to use</h4><p class="small">Click a folder for details. Drag the background to pan, scroll to zoom, click the round badges to expand/collapse.</p><p class="small"><b>Select several:</b> <span class="kbd">Ctrl</span>+click (or <span class="kbd">Shift</span>+click) folders, or use <b>Select all found</b> after a search/highlight, then apply actions to all of them at once.</p><p class="small"><b>Keyboard:</b> <span class="kbd">←</span><span class="kbd">↑</span><span class="kbd">↓</span><span class="kbd">→</span> move between folders (towards the edge opens a folder, towards the centre goes to its parent; <span class="kbd">Shift</span> adds to the selection) · <span class="kbd">Space</span> expand/collapse · <span class="kbd">D</span> don't show deeper on/off · <span class="kbd">+</span>/<span class="kbd">−</span> levels · <span class="kbd">Esc</span> clear selection</p>`;
+    html += view === 'draft'
+      ? `<p class="small">Select a folder to rename, add a subfolder, delete or move it. You can also <b>drag a folder onto another</b> to move it.</p><p class="small muted">Shortcuts: <span class="kbd">F2</span> rename · <span class="kbd">N</span> new subfolder · <span class="kbd">M</span> move · <span class="kbd">Del</span> delete · <span class="kbd">Ctrl+Z</span> undo</p>`
+      : `<p class="small">When you're ready to plan changes, open <b>Draft structure</b> — it starts as a copy of this one.</p>`;
+    html += '</div>';
+    side.innerHTML = html;
+    return;
+  }
+
+  const n = e.node, st = statusOf(key);
+  const orig = view === 'draft' ? (n.origId !== null ? origIndex.get(n.origId) : null) : origIndex.get(n.id);
+  html += `<h3>${esc(n.name)}</h3>`;
+  if (st || isStale(key)) html += `<div style="margin-bottom:6px">${st ? `<span class="pill ${st}">${STATUS_TEXT[st]}</span>` : ''}${isStale(key) ? `<span class="pill stale" title="Nothing inside created or modified in ${plural(staleMonths, 'month')}">Stale</span>` : ''}</div>`;
+  html += `<div class="path">${esc(pathOf(key))}</div>`;
+  html += `<button data-act="reveal" style="width:100%;margin-bottom:6px" title="Open this folder in Windows Explorer">📂 Open in Explorer</button>`;
+  html += '<dl>';
+  html += `<dt>Level</dt><dd>${e.depth}</dd>`;
+  html += `<dt>Subfolders</dt><dd>${n.children.length} direct, ${countAll(n)} in total</dd>`;
+  if (orig) {
+    const o = orig.node, ss = origSubtreeStats(o);
+    if (view === 'draft' && orig.abs !== pathOf(key)) html += `<dt>Currently at</dt><dd class="small" style="word-break:break-all">${esc(orig.abs)}</dd>`;
+    html += o.datesOnly
+      ? `<dt>Inside</dt><dd>${plural(o.deepFiles, 'file')}, ${plural(o.deepFolders, 'subfolder')} <span class="muted small">(counted, not shown)</span></dd>`
+      : `<dt>Files here</dt><dd>${o.unscanned ? 'not scanned' : o.error ? '—' : o.fileCount.toLocaleString()}</dd>`;
+    html += `<dt>Files below</dt><dd>${ss.files.toLocaleString()}${ss.partial ? ' (partial)' : ''} <span class="muted small">in original</span></dd>`;
+    if (o.links) html += `<dt>Links</dt><dd>${o.links} shortcut/link(s) not followed</dd>`;
+    if (o.error) html += `<dt>Problem</dt><dd class="warn">Couldn't read: ${esc(o.error)}</dd>`;
+    if (o.unscanned && !o.datesOnly) html += `<dt>Note</dt><dd class="muted">Beyond scan depth — contents not checked</dd>`;
+  }
+  const len = pathOf(key).length;
+  if (orig) html += `<dt>Last change</dt><dd>${esc(activityText(orig.node))}</dd>`;
+  html += `<dt>Path length</dt><dd class="${len > 240 ? 'warn' : ''}">${len} chars${len > 240 ? ' — near Windows 260 limit' : ''}</dd>`;
+  html += '</dl>';
+
+  if (view === 'current' && draft) {
+    const dk = draftOrig.get(n.id);
+    if (st === 'deleted') html += `<p class="small warn">Not in the draft — will be deleted.</p>`;
+    else if (st && dk) html += `<p class="small">In the draft this becomes:<br><code class="small">${esc(draftPath(dk))}</code></p>`;
+  }
+
+  if (n.children.length && !isStopped(n)) html += `<button data-act="selectKids" style="width:100%" title="Select every folder directly inside this one, e.g. to mark them all at once">Select its ${plural(n.children.length, 'subfolder')}</button>`;
+
+  const stopId = view === 'draft' ? n.origId : n.id;
+  if (stopId) {
+    const on = stops.has(stopId);
+    html += `<div class="section"><h4>Depth</h4>` + (on
+      ? `<p class="small">Deeper levels are hidden for this folder, and won't be scanned next time${scan.dates ? ' (dates are still checked)' : ''}.</p><button data-act="unstop" style="width:100%">Show deeper levels again</button>` + staleKidsHtml(orig && orig.node)
+      : `<button data-act="stop" style="width:100%" title="Hide, and stop scanning, everything inside this folder">⊘ Don't show deeper than this</button><p class="small muted">For folders like Jobs that hold hundreds of similar folders you don't need to audit.</p>`) + '</div>';
+  }
+
+  if (view === 'draft') {
+    const isRoot = !e.parent;
+    html += `<div class="actions">
+      <button data-act="add">＋ New subfolder</button>
+      <button data-act="rename" ${isRoot ? 'disabled' : ''}>✎ Rename</button>
+      <button data-act="move" ${isRoot ? 'disabled' : ''}>⇄ Move to…</button>
+      <button data-act="delete" class="danger" ${isRoot ? 'disabled' : ''}>🗑 Delete</button>
+    </div>`;
+    if (!isRoot) html += `<div class="section"><h4>Reason / note</h4><textarea id="noteInput" placeholder="Why is this changing? Included in the change plan.">${esc(n.note || '')}</textarea></div>`;
+    if (isRoot) html += '<p class="small muted">The top folder itself can\'t be renamed or moved here.</p>';
+  } else {
+    html += `<div class="actions"><button data-act="toDraft" style="grid-column: span 2">Edit this in the draft →</button></div>`;
+  }
+  side.innerHTML = html;
+}
+
+// For a "don't show deeper" folder: which of its hidden subfolders are stale.
+function staleKidsHtml(o) {
+  if (!o || !scan.dates || !staleOn) return '';
+  const kids = o.children.filter((c) => c.datesOnly);
+  if (!kids.length) return '<p class="small muted">Press Scan again to check dates inside its subfolders.</p>';
+  const stale = kids.filter(isStaleNode).sort((a, b) => a._newest - b._newest);
+  const unknown = kids.filter((c) => c._partial).length;
+  let html = `<h4 style="margin-top:12px">Stale subfolders</h4><p class="small">${stale.length.toLocaleString()} of ${kids.length.toLocaleString()} have had nothing created or modified in ${plural(staleMonths, 'month')}${unknown ? ` · ${unknown} unknown (couldn't read everything)` : ''}.</p>`;
+  if (!stale.length) return html;
+  html += `<ul class="stat-list stale-list">` + stale.slice(0, 300).map((c) =>
+    `<li><span>${esc(c.name)}</span><span class="muted">${new Date(c._newest).toLocaleDateString()}</span></li>`).join('') +
+    (stale.length > 300 ? `<li class="muted">…and ${stale.length - 300} more</li>` : '') + '</ul>';
+  html += `<div class="actions"><button data-act="selectStale" title="Select them, e.g. to move them all to an Archive folder in the draft">Select these</button><button data-act="copyStale">Copy list</button></div>`;
+  return html;
+}
+
+function bulkPanel(keys) {
+  const names = keys.map((k) => entryOf(k).node.name);
+  const ids = keys.map(origIdOfKey).filter((id) => id !== null && id !== '');
+  const stopped = ids.filter((id) => stops.has(id)).length;
+  let html = `<h3>${plural(keys.length, 'folder')} selected</h3>
+    <p class="small muted">${names.slice(0, 15).map(esc).join(', ')}${names.length > 15 ? ` and ${names.length - 15} more` : ''}</p>
+    <p class="small muted"><span class="kbd">Ctrl</span>+click adds or removes folders · <span class="kbd">Esc</span> clears</p>
+    <div class="section"><h4>Depth</h4><div class="actions">
+      <button data-bulk="stop" ${ids.length - stopped ? '' : 'disabled'}>⊘ Don't show deeper</button>
+      <button data-bulk="unstop" ${stopped ? '' : 'disabled'}>Show deeper again</button>
+      <button data-bulk="collapse">Collapse all</button>
+      <button data-bulk="expand">Expand all</button>
+    </div></div>`;
+  if (view === 'draft') {
+    html += `<div class="section"><h4>Draft changes</h4><div class="actions">
+      <button data-bulk="move">⇄ Move all to…</button>
+      <button data-bulk="delete" class="danger">🗑 Delete all</button>
+    </div>
+    <textarea id="bulkNote" placeholder="Reason / note to add to all of them (included in the change plan)"></textarea>
+    <button data-bulk="note" style="width:100%;margin-top:6px">Apply note to all</button></div>`;
+  }
+  html += `<div class="actions"><button data-bulk="clear" style="grid-column: span 2">Clear selection</button></div>`;
+  return html;
+}
+
+function bulkAction(act) {
+  const keys = selectionKeys();
+  if (act === 'clear') { selectOnly(null); render(); renderSide(); return; }
+  if (act === 'stop' || act === 'unstop') return setStops(keys.map(origIdOfKey), act === 'stop');
+  if (act === 'collapse' || act === 'expand') {
+    for (const k of keys) if (entryOf(k).node.children.length) act === 'collapse' ? collapsed[view].add(k) : collapsed[view].delete(k);
+    return render();
+  }
+  if (act === 'move') return startMove(keys);
+  if (act === 'delete') return deleteFolders(keys);
+  if (act === 'note') {
+    const note = $('bulkNote').value.trim();
+    const targets = keys.map((k) => draftIndex.get(k)).filter((e) => e && e.parent);
+    if (!note || !targets.length) return;
+    checkpoint();
+    for (const e of targets) e.node.note = note;
+    persistDraft();
+    toast(`Note added to ${plural(targets.length, 'folder')}.`);
+  }
+}
+
+// Open a folder in Windows Explorer (via the local server).
+async function revealPath(p) {
+  try {
+    const res = await fetch('/api/reveal', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: p }) });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || res.statusText);
+  } catch (err) {
+    toast(err.message.includes('Failed to fetch') ? 'Cannot reach the Folder Map server. Is start.bat still running?' : `${err.message}\n${p}`, 5000);
+  }
+}
+// In the draft, open where the folder is on disk today; for a new folder, its nearest existing parent.
+function revealKey(key) {
+  if (view !== 'draft') return revealPath(pathOf(key));
+  for (let e = draftIndex.get(key); e; e = e.parent && draftIndex.get(e.parent.key)) {
+    if (e.node.origId !== null) {
+      if (e.node.key !== key) toast(`"${draftIndex.get(key).node.name}" doesn't exist yet, so this opens "${e.node.name}" where it is today.`, 4500);
+      return revealPath(origIndex.get(e.node.origId).abs);
+    }
+  }
+}
+document.addEventListener('click', (ev) => {
+  const r = ev.target.closest('[data-reveal]');
+  if (r) { ev.preventDefault(); revealPath(r.dataset.reveal); }
+});
+
+$('side').addEventListener('click', (ev) => {
+  const bulk = ev.target.closest('[data-bulk]');
+  if (bulk) { bulkAction(bulk.dataset.bulk); return; }
+  const goto = ev.target.closest('[data-goto]'), unstop = ev.target.closest('[data-unstop]');
+  if (unstop) { setStop(unstop.dataset.unstop, false); return; }
+  if (goto) {
+    ev.preventDefault();
+    const id = goto.dataset.goto, key = view === 'draft' ? draftOrig.get(id) : 'o:' + id;
+    if (!key) return toast('That folder has been removed from the draft.');
+    expandTo(key); selectOnly(key); render(); centerOn(key); renderSide();
+    return;
+  }
+  const act = ev.target.closest('[data-act]')?.dataset.act;
+  const key = selected[view];
+  if (!act || !key) return;
+  if (act === 'add') addFolder(key);
+  if (act === 'rename') renameFolder(key);
+  if (act === 'delete') deleteFolder(key);
+  if (act === 'move') startMove(key);
+  if (act === 'selectStale' || act === 'copyStale') {
+    const o = origNodeOf(key);
+    const stale = o.children.filter(isStaleNode).sort((a, b) => a._newest - b._newest);
+    if (act === 'copyStale') {
+      const text = stale.map((c) => `${origIndex.get(c.id).abs}\t${new Date(c._newest).toLocaleDateString()}`).join('\n');
+      navigator.clipboard.writeText(text).then(() => toast(`Copied ${plural(stale.length, 'folder')} (path + last change).`), () => toast('Copy failed.'));
+      return;
+    }
+    const keys = stale.map((c) => (view === 'draft' ? draftOrig.get(c.id) : 'o:' + c.id)).filter(Boolean);
+    if (!keys.length) return;
+    multi[view] = new Set(keys); selected[view] = keys[keys.length - 1];
+    render(); renderSide();
+    if (view === 'draft') toast('Selected. Use "Move all to…" in the side panel, e.g. to move them into an Archive folder.', 5000);
+    return;
+  }
+  if (act === 'selectKids') {
+    const kids = entryOf(key).node.children;
+    if (!kids.length) return;
+    collapsed[view].delete(key);
+    multi[view] = new Set(kids.map((c) => c.key)); selected[view] = kids[kids.length - 1].key;
+    render(); renderSide();
+    return;
+  }
+  if (act === 'stop' || act === 'unstop') {
+    setStop(view === 'draft' ? draftIndex.get(key).node.origId : key.slice(2), act === 'stop');
+    return;
+  }
+  if (act === 'reveal') { revealKey(key); return; }
+  if (act === 'toDraft') {
+    if (!draft) newDraftFromCurrent();
+    const dk = draftOrig.get(key.slice(2));
+    setView('draft');
+    if (dk) { selectOnly(dk, 'draft'); expandTo(dk); render(); centerOn(dk); renderSide(); }
+    else toast('That folder has been removed from the draft.');
+  }
+});
+$('side').addEventListener('change', (ev) => {
+  if (ev.target.id !== 'noteInput') return;
+  const e = draftIndex.get(selected.draft); if (!e) return;
+  checkpoint(); e.node.note = ev.target.value.trim(); persistDraft();
+});
+
+// ---------------------------------------------------------------------------
+// Change plan
+// ---------------------------------------------------------------------------
+function psq(s) { return "'" + s.replace(/'/g, "''") + "'"; }
+
+function buildPlan() {
+  const steps = [];
+  if (!draft) return steps;
+  const cur = new Map(); // origId -> where that folder is right now, as the steps are carried out
+  for (const [id, o] of origIndex) cur.set(id, o.abs);
+
+  const relocate = (oldP, newP) => {
+    const ol = lc(oldP);
+    for (const [id, p] of cur) {
+      const pl = lc(p);
+      if (pl === ol) cur.set(id, newP);
+      else if (pl.startsWith(ol + '\\')) cur.set(id, newP + p.slice(oldP.length));
+    }
+  };
+  const occupantOf = (target, exceptId) => {
+    const tl = lc(target);
+    for (const [id, p] of cur) if (id !== exceptId && lc(p) === tl) return id;
+    return null;
+  };
+  const freeName = (dir, name, suffix) => {
+    let i = 1, cand = `${name} (${suffix})`;
+    while (occupantOf(joinPath(dir, cand), null) !== null) cand = `${name} (${suffix} ${++i})`;
+    return cand;
+  };
+  // If something is still sitting where we want to put a folder, rename it out of the way first.
+  const clearTarget = (target, exceptId) => {
+    const occ = occupantOf(target, exceptId);
+    if (occ === null) return;
+    const p = cur.get(occ), dir = parentOf(p), name = baseOf(p);
+    const doomed = !draftOrig.has(occ);
+    const tmp = freeName(dir, name, doomed ? 'to delete' : 'temp');
+    steps.push({ type: 'temp', from: p, to: joinPath(dir, tmp), why: doomed ? 'it is being deleted later and its name is needed now' : 'its name is needed by another folder; it gets its final name in a later step' });
+    relocate(p, joinPath(dir, tmp));
+  };
+
+  (function walk(node, finalPath) {
+    for (const child of node.children) {
+      const target = joinPath(finalPath, child.name);
+      if (child.origId === null) {
+        clearTarget(target, null);
+        steps.push({ type: 'create', to: target, note: child.note });
+      } else {
+        const from = cur.get(child.origId);
+        if (from !== target) {
+          const o = origIndex.get(child.origId).node;
+          const ss = origSubtreeStats(o);
+          const sameParent = lc(parentOf(from)) === lc(parentOf(target));
+          if (lc(from) === lc(target)) {
+            // Case-only rename: Windows needs a temporary name in between.
+            const tmp = joinPath(parentOf(from), freeName(parentOf(from), baseOf(from), 'temp'));
+            steps.push({ type: 'temp', from, to: tmp, why: 'Windows ignores changes to upper/lower case only, so rename it twice' });
+            steps.push({ type: 'rename', from: tmp, to: target, note: child.note, ss });
+            relocate(from, target);
+          } else {
+            clearTarget(target, child.origId);
+            const nameChanged = baseOf(from) !== child.name;
+            steps.push({ type: sameParent ? 'rename' : nameChanged ? 'moverename' : 'move', from, to: target, note: child.note, ss });
+            relocate(from, target);
+          }
+        }
+      }
+      walk(child, target);
+    }
+  })(draft.root, scan.rootPath);
+
+  // Deletions last, once everything that is being kept has been moved out.
+  for (const [id, o] of origIndex) {
+    if (id === '' || draftOrig.has(id)) continue;
+    if (o.parentId !== '' && !draftOrig.has(o.parentId)) continue; // covered by its parent's deletion
+    const on = o.node;
+    let folders = on.deepFolders || 0, files = (on.fileCount || 0) + (on.deepFiles || 0);
+    let partial = !!((on.unscanned && !on.datesOnly) || on.error || on.datePartial);
+    (function w(n) {
+      for (const c of n.children) {
+        if (draftOrig.has(c.id)) continue;
+        folders += 1 + (c.deepFolders || 0); files += (c.fileCount || 0) + (c.deepFiles || 0);
+        if ((c.unscanned && !c.datesOnly) || c.error || c.datePartial) partial = true;
+        w(c);
+      }
+    })(o.node);
+    steps.push({ type: 'delete', from: cur.get(id), folders, files, partial, newest: scan.dates ? o.node._newest : 0, newestPartial: o.node._partial });
+  }
+  steps.forEach((s) => (s.sig = [s.type, s.from || '', s.to || ''].join('|')));
+  return steps;
+}
+
+function stepText(s, md) {
+  const c = (p) => (md ? '`' + p + '`' : `<code>${esc(p)}</code>`);
+  const b = (t) => (md ? `**${t}**` : `<b>${esc(t)}</b>`);
+  const contents = (ss) => ss && (ss.folders || ss.files) ? ` It takes its contents with it (${plural(ss.folders, 'subfolder')}, ${plural(ss.files, 'file')}${ss.partial ? '+' : ''}).` : '';
+  switch (s.type) {
+    case 'create': return `Create a new folder ${b(baseOf(s.to))} inside ${c(parentOf(s.to))}`;
+    case 'rename': return `Rename the folder ${b(baseOf(s.from))} to ${b(baseOf(s.to))} (in ${c(parentOf(s.from))})`;
+    case 'move': return `Move the folder ${b(baseOf(s.from))} from ${c(parentOf(s.from))} into ${c(parentOf(s.to))}.${contents(s.ss)}`;
+    case 'moverename': return `Move the folder ${b(baseOf(s.from))} from ${c(parentOf(s.from))} into ${c(parentOf(s.to))} and rename it to ${b(baseOf(s.to))}.${contents(s.ss)}`;
+    case 'temp': return `Temporarily rename ${b(baseOf(s.from))} to ${b(baseOf(s.to))} (in ${c(parentOf(s.from))}) — ${s.why}`;
+    case 'delete': return `Delete the folder ${c(s.from)}`;
+  }
+}
+function stepWarning(s) {
+  if (s.type !== 'delete') return '';
+  const last = s.newest ? ` Last created/modified ${new Date(s.newest).toLocaleDateString()}${s.newestPartial ? ' or later' : ''}.` : '';
+  return deleteWarning(s) + last;
+}
+function deleteWarning(s) {
+  if (!s.files && !s.folders && !s.partial) return 'It was empty when scanned. Check it is still empty before deleting.';
+  return `At scan time it contained ${plural(s.files, 'file')}${s.partial ? ' (possibly more — not fully scanned)' : ''} and ${plural(s.folders, 'subfolder')}. Check nothing inside is still needed, or move those files somewhere first.`;
+}
+// The folder to have open in Explorer while doing a step.
+function stepFolder(s) { return s.type === 'create' ? parentOf(s.to) : s.type === 'delete' ? s.from : parentOf(s.from); }
+function stepCommand(s) {
+  switch (s.type) {
+    case 'create': return `New-Item -ItemType Directory -Path ${psq(s.to)}`;
+    case 'rename': case 'temp': return `Rename-Item -LiteralPath ${psq(s.from)} -NewName ${psq(baseOf(s.to))}`;
+    case 'move': case 'moverename': return `Move-Item -LiteralPath ${psq(s.from)} -Destination ${psq(s.to)}`;
+    case 'delete': return `# Check what is inside first:\nGet-ChildItem -LiteralPath ${psq(s.from)} -Recurse -File | Select-Object FullName\n# Then delete (asks for confirmation):\nRemove-Item -LiteralPath ${psq(s.from)} -Recurse -Confirm`;
+  }
+}
+const TYPE_LABEL = { create: ['new', 'Create'], rename: ['renamed', 'Rename'], move: ['moved', 'Move'], moverename: ['both', 'Move + rename'], temp: ['temp', 'Temporary rename'], delete: ['deleted', 'Delete'] };
+
+function planSummary(steps) {
+  const n = (t) => steps.filter((s) => t.includes(s.type)).length;
+  return { create: n(['create']), move: n(['move', 'moverename']), rename: n(['rename']), del: n(['delete']) };
+}
+function updatePlanCount() {
+  const steps = buildPlan();
+  $('planCount').textContent = steps.length ? `(${steps.length})` : '';
+}
+
+function renderPlan() {
+  const el = $('plan');
+  if (!scan) { el.innerHTML = '<div class="doc"><p class="muted">Scan a folder first.</p></div>'; return; }
+  if (!draft) { el.innerHTML = '<div class="doc"><h2>No changes drafted yet</h2><p>Open <b>Draft structure</b> to start sketching the new layout. The steps to get from the current structure to your draft will appear here.</p></div>'; return; }
+  const steps = buildPlan(), sum = planSummary(steps);
+  let html = `<div class="doc">
+    <div class="plan-tools">
+      <label><input type="checkbox" id="cmdToggle" ${showCommands ? 'checked' : ''}> Show PowerShell commands</label>
+      <span style="flex:1"></span>
+      <button id="copyMd">Copy as text</button><button id="dlMd">Download .md</button><button id="printPlan">Print / PDF</button>
+    </div>
+    <h2>Folder restructure plan</h2>
+    <p class="muted">Top folder: <code>${esc(scan.rootPath)}</code><br>Based on a scan taken ${new Date(scan.scannedAt).toLocaleString()} · plan written ${new Date().toLocaleString()}</p>`;
+  if (!steps.length) { el.innerHTML = html + '<p>The draft is identical to the current structure — nothing to do.</p></div>'; bindPlanTools(steps); return; }
+  html += `<div class="summary">
+      <div><b>${sum.create}</b>new folders</div><div><b>${sum.move}</b>moves</div><div><b>${sum.rename}</b>renames</div><div><b>${sum.del}</b>deletions</div>
+    </div>
+    <h3>Before you start</h3>
+    <ul>
+      <li>Make sure there is a recent backup of <code>${esc(scan.rootPath)}</code>.</li>
+      <li>Let people know, and ask them to close any files they have open in these folders.</li>
+      <li>If the folders are synced (OneDrive / SharePoint / Dropbox), let syncing finish first and expect a resync afterwards.</li>
+      <li>Shortcuts, mapped links and links inside documents or other software may point at old locations — note any you rely on.</li>
+      <li>Carry out the steps <b>in order</b>: later steps use the names and locations created by earlier ones.</li>
+    </ul>
+    <h3>Steps</h3>
+    <ol class="steps">`;
+  for (const s of steps) {
+    const [cls, lab] = TYPE_LABEL[s.type], done = !!planChecks[s.sig];
+    html += `<li class="${done ? 'done' : ''}"><input type="checkbox" data-sig="${esc(s.sig)}" ${done ? 'checked' : ''} title="Tick off when done"><div class="body">
+      <span class="pill ${cls}">${lab}</span> ${stepText(s, false)} <button class="reveal" data-reveal="${esc(stepFolder(s))}" title="Open ${esc(stepFolder(s))} in Explorer">📂</button>
+      ${s.note ? `<div class="note">Reason: ${esc(s.note)}</div>` : ''}
+      ${stepWarning(s) ? `<div class="stepwarn">⚠ ${esc(stepWarning(s))}</div>` : ''}
+      </div>${showCommands ? `<pre>${esc(stepCommand(s))}</pre>` : ''}</li>`;
+  }
+  html += `</ol>
+    <h3>Afterwards</h3>
+    <ul>
+      <li>Scan <code>${esc(scan.rootPath)}</code> again in Folder Map and check the <b>Current structure</b> matches your draft (the change plan should then be empty).</li>
+      <li>Update any shortcuts, templates or software settings that pointed at old folder locations.</li>
+    </ul></div>`;
+  el.innerHTML = html;
+  bindPlanTools(steps);
+}
+
+function planMarkdown(steps) {
+  const sum = planSummary(steps);
+  let md = `# Folder restructure plan\n\nTop folder: \`${scan.rootPath}\`  \nBased on scan taken ${new Date(scan.scannedAt).toLocaleString()}; plan written ${new Date().toLocaleString()}\n\n`;
+  if (!steps.length) return md + 'No changes — the draft matches the current structure.\n';
+  md += `**Summary:** ${sum.create} new folders, ${sum.move} moves, ${sum.rename} renames, ${sum.del} deletions.\n\n`;
+  md += `## Before you start\n\n- Make sure there is a recent backup.\n- Ask people to close files in these folders.\n- Let any OneDrive / SharePoint sync finish first.\n- Note any shortcuts or software that point at these folders.\n- Do the steps **in order**.\n\n## Steps\n\n`;
+  steps.forEach((s, i) => {
+    md += `${i + 1}. [ ] **${TYPE_LABEL[s.type][1]}:** ${stepText(s, true)}\n`;
+    if (s.note) md += `   - Reason: ${s.note}\n`;
+    if (stepWarning(s)) md += `   - ⚠ ${stepWarning(s)}\n`;
+    if (showCommands) md += '\n   ```powershell\n' + stepCommand(s).split('\n').map((l) => '   ' + l).join('\n') + '\n   ```\n';
+  });
+  md += `\n## Afterwards\n\n- Rescan in Folder Map and confirm the current structure matches the draft.\n- Update shortcuts / software settings that used old locations.\n`;
+  return md;
+}
+
+function bindPlanTools(steps) {
+  $('cmdToggle').onchange = (e) => { showCommands = e.target.checked; renderPlan(); };
+  $('copyMd').onclick = async () => { try { await navigator.clipboard.writeText(planMarkdown(steps)); toast('Plan copied to clipboard.'); } catch { toast('Copy failed — use Download instead.'); } };
+  $('dlMd').onclick = () => download(`folder-plan-${scan.root.name}.md`, planMarkdown(steps), 'text/markdown');
+  $('printPlan').onclick = () => window.print();
+  $('plan').querySelectorAll('ol.steps input[type=checkbox]').forEach((cb) => {
+    cb.onchange = () => {
+      if (cb.checked) planChecks[cb.dataset.sig] = true; else delete planChecks[cb.dataset.sig];
+      cb.closest('li').classList.toggle('done', cb.checked);
+      setDirty(true);
+    };
+  });
+}
+
+function download(name, text, type) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = name.replace(/[<>:"/\\|?*]/g, '_');
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+// ---------------------------------------------------------------------------
+// Views
+// ---------------------------------------------------------------------------
+function setView(v, force) {
+  if (v === view && !force) return;
+  if (!scan && v !== 'current') { toast('Scan a folder first.'); return; }
+  if (view !== 'plan' && transforms[view]) transforms[view] = T;
+  if (v === 'draft' && !draft) { newDraftFromCurrent(); toast('Draft created as a copy of the current structure.'); }
+  view = v;
+  moveSource = null; showBanner('');
+  document.querySelectorAll('nav.tabs [data-view]').forEach((b) => b.classList.toggle('active', b.dataset.view === v));
+  $('draftTools').style.display = v === 'draft' ? 'flex' : 'none';
+  $('undoBtn').disabled = !history.length;
+  const isPlan = v === 'plan';
+  $('stage').style.display = isPlan ? 'none' : '';
+  $('plan').style.display = isPlan ? 'block' : 'none';
+  if (isPlan) { renderPlan(); renderSide(); return; }
+  T = transforms[v] || T;
+  matches = [];
+  if ($('searchInput').value || $('highlightSel').value) computeMatches(); else { $('matchInfo').style.display = 'none'; render(); }
+  renderSide();
+  updatePlanCount();
+}
+
+// ---------------------------------------------------------------------------
+// Canvas interaction: pan, zoom, select, drag-to-move
+// ---------------------------------------------------------------------------
+let drag = null;
+svg.addEventListener('pointerdown', (ev) => {
+  if (!scan || ev.button !== 0) return;
+  const badge = ev.target.closest('.badge');
+  if (badge) { toggle(badge.dataset.key); return; }
+  const g = ev.target.closest('.node');
+  drag = { x: ev.clientX, y: ev.clientY, key: g?.dataset.key || null, t: { ...T }, moved: false, dnd: false, over: null, additive: ev.ctrlKey || ev.metaKey || ev.shiftKey };
+  try { svg.setPointerCapture(ev.pointerId); } catch {}
+});
+svg.addEventListener('pointermove', (ev) => {
+  if (!drag) return;
+  const dx = ev.clientX - drag.x, dy = ev.clientY - drag.y;
+  if (!drag.moved && Math.hypot(dx, dy) > 4) {
+    drag.moved = true;
+    drag.dnd = view === 'draft' && drag.key && draftIndex.get(drag.key)?.parent;
+    if (drag.dnd) {
+      // Dragging one of several selected folders drags them all.
+      drag.keys = multi.draft.has(drag.key) && multi.draft.size > 1 ? selectionKeys() : [drag.key];
+      const gh = $('ghost');
+      gh.textContent = '⇄ ' + (drag.keys.length > 1 ? plural(topmost(drag.keys).length, 'folder') : draftIndex.get(drag.key).node.name);
+      gh.style.display = 'block';
+    }
+    else svg.classList.add('panning');
+  }
+  if (!drag.moved) return;
+  if (drag.dnd) {
+    const gh = $('ghost'); gh.style.left = ev.clientX + 12 + 'px'; gh.style.top = ev.clientY + 8 + 'px';
+    const el = document.elementFromPoint(ev.clientX, ev.clientY)?.closest?.('.node');
+    const over = el && !drag.keys.includes(el.dataset.key) ? el.dataset.key : null;
+    if (over !== drag.over) {
+      svg.querySelectorAll('.node.drop').forEach((n) => n.classList.remove('drop'));
+      if (over) el.classList.add('drop');
+      drag.over = over;
+    }
+  } else {
+    T = { ...drag.t, x: drag.t.x + dx, y: drag.t.y + dy };
+    applyTransform();
+  }
+});
+svg.addEventListener('pointerup', () => {
+  if (!drag) return;
+  const d = drag; drag = null;
+  svg.classList.remove('panning'); $('ghost').style.display = 'none';
+  if (d.dnd) { if (d.over) moveFolders(d.keys, d.over); else render(); return; }
+  if (d.moved) return;
+  if (moveSource && d.key) { moveFolders(moveSource, d.key); return; }
+  if (d.additive && d.key) toggleSelect(d.key);
+  else if (!d.additive) selectOnly(d.key);
+  render(); renderSide();
+});
+svg.addEventListener('dblclick', (ev) => {
+  const g = ev.target.closest('.node'); if (!g || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
+  if (view === 'draft') renameFolder(g.dataset.key);
+  else if (entryOf(g.dataset.key).node.children.length) toggle(g.dataset.key);
+});
+svg.addEventListener('wheel', (ev) => {
+  if (!scan) return;
+  ev.preventDefault();
+  const r = svg.getBoundingClientRect(), mx = ev.clientX - r.left, my = ev.clientY - r.top;
+  const k = Math.min(3, Math.max(0.08, T.k * Math.exp(-ev.deltaY * 0.0015)));
+  T = { k, x: mx - (mx - T.x) * (k / T.k), y: my - (my - T.y) * (k / T.k) };
+  applyTransform();
+}, { passive: false });
+window.addEventListener('resize', () => { if (scan && view !== 'plan') applyTransform(); });
+
+// Arrow keys move around the map as it is drawn:
+//  Up / Down     - nearest folder above / below at the same level (on the same side of the mind map)
+//  towards child - into the folder (opening it first if collapsed): Right on the right-hand side, Left on the left
+//  towards root  - up to the parent folder
+// Shift + arrow adds the folder to the selection instead of replacing it.
+function navigate(arrow, extend) {
+  const curKey = selected[view];
+  let cur = curKey && positions.get(curKey);
+  if (!cur) return goTo(treeRoot().key, false);
+  let target = null;
+  if (arrow === 'ArrowUp' || arrow === 'ArrowDown') {
+    if (cur.depth === 0) return;
+    const dir = arrow === 'ArrowUp' ? -1 : 1;
+    let best = Infinity;
+    for (const p of positions.values()) {
+      const d = (p.y - cur.y) * dir;
+      if (p.depth === cur.depth && p.side === cur.side && d > 0.5 && d < best) { best = d; target = p; }
+    }
+  } else {
+    const dx = arrow === 'ArrowRight' ? 1 : -1;
+    if (cur.depth > 0 && dx !== cur.side) target = cur.parent;
+    else {
+      const n = cur.node;
+      if (!n.children.length || isStopped(n)) return;
+      if (collapsed[view].has(n.key)) { toggle(n.key); cur = positions.get(curKey); }
+      let kids = n.children.map((c) => positions.get(c.key)).filter(Boolean);
+      if (cur.depth === 0) kids = kids.filter((p) => p.side === dx);
+      for (const p of kids) if (!target || Math.abs(p.y - cur.y) < Math.abs(target.y - cur.y)) target = p;
+    }
+  }
+  if (target) goTo(target.key, extend);
+}
+function goTo(key, extend) {
+  if (extend) { multi[view].add(key); selected[view] = key; } else selectOnly(key);
+  render(); ensureVisible(key); renderSide();
+}
+
+// D: toggle "don't show deeper" for the selected folder(s).
+function toggleStopSelection() {
+  const ids = selectionKeys().map(origIdOfKey).filter((id) => id && origIndex.has(id));
+  if (!ids.length) return toast(selectionKeys().length ? 'Only existing folders (not the top folder or new draft folders) can be marked.' : 'Select a folder first.');
+  setStops(ids, !ids.every((id) => stops.has(id)));
+}
+
+document.addEventListener('keydown', (ev) => {
+  if (ev.target.matches?.('input, textarea, select') || $('dlg').open) return;
+  if (!ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+    if (ev.code === 'NumpadAdd' || ev.key === '+' || ev.key === '=') { ev.preventDefault(); stepLevel(1); return; }
+    if (ev.code === 'NumpadSubtract' || ev.key === '-') { ev.preventDefault(); stepLevel(-1); return; }
+  }
+  if (ev.key === 'Escape') {
+    if (moveSource) { moveSource = null; showBanner(''); }
+    else if (view !== 'plan' && multi[view].size) { selectOnly(null); render(); renderSide(); }
+    return;
+  }
+  if (scan && view !== 'plan' && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+    if (/^Arrow(Up|Down|Left|Right)$/.test(ev.key)) { ev.preventDefault(); navigate(ev.key, ev.shiftKey); return; }
+    if (ev.key === ' ' && !ev.target.closest?.('button')) {
+      ev.preventDefault();
+      const n = selected[view] && entryOf(selected[view])?.node;
+      if (n && n.children.length && !isStopped(n)) toggle(n.key);
+      return;
+    }
+    if (ev.key.toLowerCase() === 'd' && !ev.shiftKey) { ev.preventDefault(); toggleStopSelection(); return; }
+  }
+  if (view !== 'draft') return;
+  const key = selected.draft;
+  if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'z') { ev.preventDefault(); undo(); return; }
+  if (!key) return;
+  if (multi.draft.size > 1) {
+    if (ev.key === 'Delete') deleteFolders(selectionKeys());
+    else if (ev.key.toLowerCase() === 'm') startMove(selectionKeys());
+    return;
+  }
+  if (ev.key === 'F2') { ev.preventDefault(); renameFolder(key); }
+  else if (ev.key === 'Delete') deleteFolder(key);
+  else if (ev.key.toLowerCase() === 'n' || ev.key === 'Insert') { ev.preventDefault(); addFolder(key); }
+  else if (ev.key.toLowerCase() === 'm' && draftIndex.get(key)?.parent) startMove(key);
+});
+
+// ---------------------------------------------------------------------------
+// Toolbar + header wiring
+// ---------------------------------------------------------------------------
+$('scanBtn').onclick = () => doScan();
+$('pathInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('scanBtn').click(); });
+document.querySelectorAll('nav.tabs [data-view]').forEach((b) => (b.onclick = () => setView(b.dataset.view)));
+$('layoutGrp').onclick = (e) => {
+  const b = e.target.closest('[data-layout]'); if (!b || !scan) return;
+  layoutMode = b.dataset.layout;
+  $('layoutGrp').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+  render(); fit();
+};
+function stepLevel(delta) {
+  if (!scan || view === 'plan') return;
+  const max = maxLevel(view), next = Math.min(Math.max(levels[view] + delta, 1), max);
+  if (next === levels[view]) toast(delta > 0 ? 'Already showing every level.' : 'Already showing just the first level.', 1800);
+  collapseToLevel(view, next);
+  matches.forEach(expandTo);
+  render(); fit();
+}
+function updateLevelUI() {
+  if (!scan || view === 'plan') return;
+  const max = maxLevel(view), lv = Math.min(levels[view], max);
+  $('levelInfo').textContent = `Level ${lv} / ${max}`;
+  $('levelGrp').querySelectorAll('[data-level]').forEach((b) => {
+    const v = +b.dataset.level;
+    b.classList.toggle('on', v === 99 ? lv >= max : v === lv && lv < max);
+  });
+  $('stepGrp').querySelector('[data-step="-1"]').disabled = lv <= 1;
+  $('stepGrp').querySelector('[data-step="1"]').disabled = lv >= max;
+}
+$('stepGrp').onclick = (e) => { const b = e.target.closest('[data-step]'); if (b) stepLevel(+b.dataset.step); };
+
+$('levelGrp').onclick = (e) => {
+  const b = e.target.closest('[data-level]'); if (!b || !scan) return;
+  collapseToLevel(view, +b.dataset.level);
+  matches.forEach(expandTo);
+  render(); fit();
+};
+$('fitBtn').onclick = () => scan && fit();
+
+$('browseBtn').onclick = async () => {
+  const btn = $('browseBtn');
+  btn.disabled = true; btn.textContent = '📁 Choose in the dialog…';
+  try {
+    const start = $('pathInput').value.trim() || (scan && scan.rootPath) || '';
+    const res = await fetch('/api/browse', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ start }) });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    if (data.path) { $('pathInput').value = data.path; doScan(); }
+  } catch (err) {
+    toast(err.message.includes('Failed to fetch') ? 'Cannot reach the Folder Map server. Is start.bat still running?' : err.message, 6000);
+  } finally {
+    btn.disabled = false; btn.textContent = '📁 Browse…';
+  }
+};
+
+let sideCollapsed = false;
+function setSideCollapsed(v) {
+  sideCollapsed = v;
+  document.body.classList.toggle('side-collapsed', v);
+  $('sideToggle').textContent = v ? '⇤ Show panel' : '⇥ Hide panel';
+  if (scan && view !== 'plan') applyTransform();
+}
+$('sideToggle').onclick = () => setSideCollapsed(!sideCollapsed);
+$('searchInput').addEventListener('input', () => { clearTimeout(computeMatches.t); computeMatches.t = setTimeout(computeMatches, 200); });
+$('searchInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') { clearTimeout(computeMatches.t); if (!matches.length) computeMatches(); nextMatch(); } });
+$('highlightSel').onchange = () => { computeMatches(); if (matches.length) fit(); };
+$('undoBtn').onclick = undo;
+$('staleToggle').checked = staleOn; $('staleMonths').value = staleMonths;
+function onStaleChange() {
+  staleOn = $('staleToggle').checked;
+  staleMonths = Math.min(600, Math.max(1, Math.round(+$('staleMonths').value) || 12));
+  if (!scan) return;
+  setDirty(true);
+  if (view === 'plan') return;
+  if (scan && !scan.dates && staleOn) toast('This scan has no dates. Tick "Check dates" and press Scan.', 4000);
+  if ($('highlightSel').value === 'stale' || $('searchInput').value) computeMatches(); else render();
+  renderSide();
+}
+$('staleToggle').onchange = onStaleChange;
+$('staleMonths').addEventListener('input', () => { clearTimeout(onStaleChange.t); onStaleChange.t = setTimeout(onStaleChange, 250); });
+$('selectFound').onclick = () => {
+  if (!matches.length) return;
+  multi[view] = new Set(matches); selected[view] = matches[matches.length - 1];
+  render(); renderSide();
+};
+$('resetBtn').onclick = () => {
+  if (!confirm('Discard the whole draft and start again from the current structure?')) return;
+  draft = null; planChecks = {}; setDirty(true);
+  newDraftFromCurrent(); selectOnly(null, 'draft'); render(); renderSide(); updatePlanCount();
+  $('undoBtn').disabled = true;
+};
+
+// ---------------------------------------------------------------------------
+// Project files. In Edge / Chrome, Save writes straight back to the file that was last saved or
+// opened; Save as… always asks for a new file. Other browsers can only download a copy.
+// ---------------------------------------------------------------------------
+const canPickFiles = 'showSaveFilePicker' in window && 'showOpenFilePicker' in window;
+let projectFile = null; // { handle, name }: the file Save writes to (handle is null when it can't)
+const PICK_TYPES = [{ description: 'Folder Map project', accept: { 'application/json': ['.json'] } }];
+
+function projectJson() {
+  return JSON.stringify({
+    app: 'folder-map', version: 2, savedAt: new Date().toISOString(),
+    scan: stripKeys(scan), draft, stops: [...stops], checks: planChecks,
+    stale: { on: staleOn, months: staleMonths },
+  });
+}
+function suggestedName() { return projectFile?.name || `${scan.root.name}.foldermap.json`; }
+
+async function saveProject(asCopy) {
+  if (!scan) return;
+  const text = projectJson();
+  if (!canPickFiles) {
+    download(suggestedName(), text, 'application/json');
+    setDirty(false);
+    toast('Downloaded the project file. (Use Edge or Chrome to save straight over an existing file.)', 5000);
+    return;
+  }
+  let handle = asCopy ? null : projectFile?.handle;
+  try {
+    if (!handle) handle = await window.showSaveFilePicker({ suggestedName: suggestedName(), types: PICK_TYPES });
+    if (handle.queryPermission && (await handle.queryPermission({ mode: 'readwrite' })) !== 'granted' &&
+        (await handle.requestPermission({ mode: 'readwrite' })) !== 'granted') throw new Error('permission to write to the file was refused');
+    const w = await handle.createWritable();
+    await w.write(text);
+    await w.close();
+  } catch (err) {
+    if (err.name !== 'AbortError') toast('Could not save: ' + err.message, 6000);
+    return;
+  }
+  projectFile = { handle, name: handle.name };
+  setDirty(false);
+  toast(`Saved to ${handle.name}.`);
+}
+$('saveBtn').onclick = () => saveProject(false);
+$('saveAsBtn').onclick = () => saveProject(true);
+document.addEventListener('keydown', (ev) => {
+  if (!(ev.ctrlKey || ev.metaKey) || ev.key.toLowerCase() !== 's') return;
+  ev.preventDefault();
+  if ($('dlg').open || !scan) return;
+  saveProject(ev.shiftKey);
+});
+
+function openProjectText(text) {
+  try {
+    const data = JSON.parse(text);
+    if (data.app !== 'folder-map' || !data.scan) throw new Error('Not a Folder Map project file.');
+    if (data.stale) {
+      staleOn = data.stale.on !== false; staleMonths = Math.max(1, +data.stale.months || 12);
+      $('staleToggle').checked = staleOn; $('staleMonths').value = staleMonths;
+    }
+    loadScan(data.scan, { draft: data.draft || null, stops: data.stops || [], checks: data.checks || {} });
+    setDirty(false);
+    toast(`Opened project for ${data.scan.rootPath} (scan from ${new Date(data.scan.scannedAt).toLocaleDateString()}).`);
+    return true;
+  } catch (err) { toast('Could not open file: ' + err.message, 5000); return false; }
+}
+// Keys and activity totals are rebuilt on load, so don't store them.
+function stripKeys(s) { return JSON.parse(JSON.stringify(s, (k, v) => (k === 'key' || k === '_newest' || k === '_partial' ? undefined : v))); }
+$('openBtn').onclick = async () => {
+  if (!confirmDiscard()) return;
+  if (!canPickFiles) { $('openFile').click(); return; }
+  let handle;
+  try { [handle] = await window.showOpenFilePicker({ types: PICK_TYPES }); }
+  catch (err) { if (err.name !== 'AbortError') toast('Could not open file: ' + err.message, 5000); return; }
+  const file = await handle.getFile();
+  if (openProjectText(await file.text())) { projectFile = { handle, name: file.name }; updateSaveUI(); }
+};
+$('openFile').onchange = async (e) => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  if (openProjectText(await f.text())) { projectFile = { handle: null, name: f.name }; updateSaveUI(); }
+};
+
+renderRecent();
+renderSide();
+</script>
+</body>
+</html>
