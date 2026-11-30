@@ -173,10 +173,13 @@ function pickFolder(start) {
   });
 }
 
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.png': 'image/png' };
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+
+  // Lets the page know it is running with this server (rather than as the hosted, browser-only version).
+  if (url.pathname === '/api/info') return sendJson(res, 200, { app: 'folder-map', server: true, platform: process.platform });
 
   if (url.pathname === '/api/scan') {
     let opts = Object.fromEntries(url.searchParams);

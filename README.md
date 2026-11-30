@@ -1,6 +1,6 @@
 # Folder Map
 
-A small local app for auditing a folder structure visually and planning a reorganisation.
+A small app for auditing a folder structure visually and planning a reorganisation.
 
 - **Read-only.** It only reads folder names (and counts files, without listing them). It never creates, moves, renames or deletes anything. The only other things it does are open Explorer windows and show the Windows folder picker when you ask it to.
 - **Current structure**: a mind-map of every folder under a path. Files are not shown.
@@ -20,7 +20,25 @@ If the scanned folder is synced from Dropbox, OneDrive or a SharePoint library, 
 
 ## Running it
 
-Requires [Node.js](https://nodejs.org) (no other installs needed).
+There are two ways to run Folder Map. Both are read-only and work the same once a folder is scanned.
+
+### In the browser (no install)
+
+Open **https://thatmichaelguy.github.io/treewright/** in **Edge or Chrome**, click **📁 Choose folder…** and pick the folder. The browser reads it on this computer: nothing is uploaded, and the page has no server behind it. You can also install it as an app (the install icon in the address bar) so it opens in its own window and works offline.
+
+Because a web page can only see what you pick, the browser version differs from the local one in a few ways:
+
+- The browser only tells the page the folder's *name*, so it asks for the folder's full path (e.g. `S:\Projects`). That path is only used to write the change plan and scripts.
+- The browser asks for permission to view the folder. It is read-only: the page never asks to edit it. Some system folders (like the root of `C:\` or your Windows folder) can't be picked.
+- **Open in Explorer** copies the path instead, so you can paste it into Explorer's address bar.
+- Dates come from files' modified dates, as in the local version. An empty folder's own date can't be read, so its date shows as unknown.
+- Firefox and Safari can't pick folders the same way. There, folders with no files anywhere inside them aren't shown, and the browser may say it is "uploading" the files (it isn't).
+
+The site is published from the `public/` folder by the GitHub Actions workflow in `.github/workflows/pages.yml` on every push to `main`.
+
+### Locally, with Node.js
+
+Requires [Node.js](https://nodejs.org) (no other installs needed). This version can scan any path, including `\\server\share` paths, without picking it in a dialog, and **Open in Explorer** opens Explorer directly.
 
 Double-click **`start.bat`**. It opens http://localhost:4317 in your browser. Or run:
 

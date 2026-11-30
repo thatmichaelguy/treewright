@@ -4,6 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Folder Map</title>
+<meta name="description" content="Map a folder structure, sketch a reorganisation and get a step-by-step change plan. Read-only: nothing on disk is changed.">
+<meta name="theme-color" content="#3b6cf6">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
 <style>
   :root {
     --bg: #f6f7f9; --panel: #ffffff; --text: #1d2330; --muted: #667085; --line: #e3e6ec;
@@ -187,6 +192,7 @@
   <span id="projName" class="readonly-tag" style="display:none"></span>
   <input id="openFile" type="file" accept=".json" hidden>
   <span class="readonly-tag" title="This app only reads folder names. It never creates, moves, renames or deletes anything.">🔒 Read-only</span>
+  <span class="readonly-tag" id="modeTag" style="display:none" title="Running entirely in this browser: folders are read on this computer and nothing is uploaded anywhere.">🌐 Browser version</span>
 </header>
 
 <nav class="tabs">
@@ -242,7 +248,7 @@
     <div class="legend" id="legend" style="display:none"></div>
     <div id="empty"><div>
       <h2>Map a folder structure</h2>
-      <p>Enter a folder path above and press <b>Scan</b>. Only folder names are read — files are never listed, and nothing on disk is ever changed.</p>
+      <p id="emptyIntro">Enter a folder path above and press <b>Scan</b>. Only folder names are read — files are never listed, and nothing on disk is ever changed.</p>
       <p class="small">Then use <b>Draft structure</b> to sketch the new layout (add, rename, drag to move, delete) and <b>Change plan</b> for the step-by-step instructions to carry it out.</p>
     </div></div>
     <div id="loading">Scanning folders…</div>
@@ -262,6 +268,7 @@
   </form>
 </dialog>
 
+<script src="browser-scan.js"></script>
 <script>
 'use strict';
 // ---------------------------------------------------------------------------
@@ -328,7 +335,74 @@ function toast(msg, ms = 3200) {
 // ---------------------------------------------------------------------------
 // Loading a scan
 // ---------------------------------------------------------------------------
+// Server mode: server.js is running (start.bat) and reads folders by path.
+// Browser mode: the page is hosted (e.g. GitHub Pages) or opened as a file; folders are picked and
+// read by the browser itself (browser-scan.js). Nothing is uploaded in either mode.
+let serverMode = null;
+const serverReady = fetch('/api/info', { cache: 'no-store' })
+  .then((r) => (r.ok ? r.json() : null)).then((d) => !!(d && d.app === 'folder-map'), () => false)
+  .catch(() => false)
+  .then((v) => { serverMode = v; if (!v) applyBrowserMode(); return v; });
+
+function applyBrowserMode() {
+  $('modeTag').style.display = '';
+  $('browseBtn').textContent = '📁 Choose folder…';
+  $('browseBtn').title = 'Pick the folder to map. The browser reads it on this computer; nothing is uploaded.';
+  $('pathInput').placeholder = 'Full path of the folder (shown in the plan), e.g.  S:\\Projects   — then Choose folder…';
+  $('emptyIntro').innerHTML = 'Click <b>📁 Choose folder…</b> and pick the folder to map. Your browser reads it right here on this computer — nothing is uploaded, files are never listed, and nothing on disk is ever changed.' +
+    (BrowserScan.hasDirPicker ? '' : '<br><span class="small">Tip: use <b>Edge or Chrome</b> for the best results. In this browser, folders with no files anywhere inside can\'t be seen, and the browser may say it is "uploading" files. It isn\'t: they stay on this computer.</span>');
+}
+
+let browserSource = null; // { name, handle | files }: the folder picked in browser mode
+async function browserScan(pickNew) {
+  let p = $('pathInput').value.trim().replace(/^"(.*)"$/, '$1');
+  let source = browserSource;
+  if (pickNew || !source) {
+    try { source = await BrowserScan.pick(); } catch (err) { toast('Could not open the folder: ' + err.message, 6000); return; }
+    if (!source) return;
+    // The browser only reveals the folder's name, so ask for its full path (used in the plan and scripts).
+    const endsWithName = (x) => x && lc(baseOf(normPath(x).replace(/\//g, '\\'))) === lc(source.name);
+    const guess = endsWithName(p) ? p : scan && endsWithName(scan.rootPath) ? scan.rootPath : source.name;
+    const full = await ask(`Full path of "${source.name}" (shown in the plan and scripts, e.g. S:\\Projects\\${source.name})`, guess,
+      (v) => (v ? null : 'Please enter the path (or just the folder name).'));
+    if (!full) return;
+    p = full.replace(/^"(.*)"$/, '$1');
+  } else if (!p || lc(baseOf(normPath(p))) !== lc(source.name)) {
+    p = scan ? scan.rootPath : source.name;
+  }
+  const same = scan && normPath(scan.rootPath) === normPath(p);
+  if (!same && !confirmDiscard()) return;
+  $('loading').style.display = 'flex';
+  try {
+    const opts = { maxDepth: Math.min(Math.max(+$('depthInput').value || 8, 1), 40), skipHidden: $('skipHidden').checked, dates: $('datesChk').checked, stopAt: same ? [...stops] : [] };
+    const data = await BrowserScan.scan(source, p, opts);
+    browserSource = source;
+    applyScanResult(data, same);
+    if (data.browser === 'filelist') setTimeout(() => toast('Note: in this browser, folders with no files anywhere inside aren\'t shown. Use Edge or Chrome to see them.', 6000), 5200);
+  } catch (err) {
+    toast('Could not scan the folder: ' + err.message, 6000);
+  } finally {
+    $('loading').style.display = 'none';
+  }
+}
+
+function applyScanResult(data, same) {
+  rememberPath(data.rootPath);
+  const wasDirty = dirty;
+  if (same) loadScan(data, { draft, stops: [...stops], checks: planChecks });
+  else { projectFile = null; cloudOpts = { ...cloudOpts, localBase: '', cloudBase: '/' }; loadScan(data, {}); }
+  setDirty(!!(same && wasDirty));
+  const s = data.stats;
+  let msg = `Scanned ${plural(s.folders - 1, 'folder')} in ${(s.ms / 1000).toFixed(1)}s`;
+  if (s.errors) msg += ` · ${s.errors} couldn't be read`;
+  if (s.depthLimited) msg += ' · some deeper levels not scanned (raise Depth)';
+  if (s.capped) msg += ' · stopped at 50,000 folders';
+  if (s.stopped) msg += ` · ${s.stopped} marked folder(s) not looked inside`;
+  toast(msg, 5000);
+}
+
 async function doScan() {
+  if (!(await serverReady)) return browserScan(false);
   const p = $('pathInput').value.trim().replace(/^"(.*)"$/, '$1');
   if (!p) { $('pathInput').focus(); return; }
   // Rescanning the same folder keeps the draft, marks and ticks (matched up by folder path).
@@ -343,18 +417,7 @@ async function doScan() {
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || res.statusText);
-    rememberPath(data.rootPath);
-    const wasDirty = dirty;
-    if (same) loadScan(data, { draft, stops: [...stops], checks: planChecks });
-    else { projectFile = null; cloudOpts = { ...cloudOpts, localBase: '', cloudBase: '/' }; loadScan(data, {}); }
-    setDirty(!!(same && wasDirty));
-    const s = data.stats;
-    let msg = `Scanned ${plural(s.folders - 1, 'folder')} in ${(s.ms / 1000).toFixed(1)}s`;
-    if (s.errors) msg += ` · ${s.errors} couldn't be read`;
-    if (s.depthLimited) msg += ' · some deeper levels not scanned (raise Depth)';
-    if (s.capped) msg += ' · stopped at 50,000 folders';
-    if (s.stopped) msg += ` · ${s.stopped} marked folder(s) not looked inside`;
-    toast(msg, 5000);
+    applyScanResult(data, same);
   } catch (err) {
     toast(err.message.includes('Failed to fetch') ? 'Cannot reach the Folder Map server. Is start.bat still running?' : err.message, 6000);
   } finally {
@@ -1112,6 +1175,12 @@ function bulkAction(act) {
 
 // Open a folder in Windows Explorer (via the local server).
 async function revealPath(p) {
+  if (!(await serverReady)) {
+    // A web page can't open Explorer, so copy the path for pasting into Explorer's address bar instead.
+    try { await navigator.clipboard.writeText(p); toast(`Copied the path. Paste it into Explorer's address bar: ${p}`, 5000); }
+    catch { toast(p, 6000); }
+    return;
+  }
   try {
     const res = await fetch('/api/reveal', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: p }) });
     const data = await res.json();
@@ -2033,6 +2102,7 @@ $('levelGrp').onclick = (e) => {
 $('fitBtn').onclick = () => scan && fit();
 
 $('browseBtn').onclick = async () => {
+  if (!(await serverReady)) return browserScan(true);
   const btn = $('browseBtn');
   btn.disabled = true; btn.textContent = '📁 Choose in the dialog…';
   try {
@@ -2172,6 +2242,8 @@ $('openFile').onchange = async (e) => {
 
 renderRecent();
 renderSide();
+// Installable and usable offline when hosted (https only, so the local server version is unaffected).
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 </script>
 </body>
 </html>

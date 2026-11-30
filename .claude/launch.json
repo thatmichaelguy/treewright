@@ -6,6 +6,12 @@
       "runtimeExecutable": "node",
       "runtimeArgs": ["server.js"],
       "port": 4317
+    },
+    {
+      "name": "pages-preview",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-m", "http.server", "4318", "--directory", "public"],
+      "port": 4318
     }
   ]
 }
