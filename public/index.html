@@ -163,6 +163,17 @@
   dialog input { width: 100%; }
   dialog .err { color: var(--deleted); font-size: 12px; min-height: 18px; margin-top: 4px; }
   dialog .row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+  #aboutDlg { width: 520px; max-width: calc(100vw - 32px); padding: 22px 24px 18px; line-height: 1.5; font-size: 13.5px; }
+  #aboutDlg h3 { font-size: 17px; margin-bottom: 4px; }
+  #aboutDlg .lead { color: var(--muted); margin: 0 0 14px; }
+  #aboutDlg ul { margin: 0 0 12px; padding: 0; list-style: none; display: grid; gap: 9px; }
+  #aboutDlg li { display: grid; grid-template-columns: 22px 1fr; gap: 6px; }
+  #aboutDlg .note { background: var(--accent-soft); border-radius: 8px; padding: 9px 12px; margin: 0 0 6px; }
+  #aboutDlg .row { justify-content: space-between; align-items: center; }
+  #aboutDlg .row label { color: var(--muted); font-size: 12.5px; display: flex; align-items: center; gap: 6px; }
+  #aboutDlg .row input { width: auto; margin: 0; }
+  #modeTag { cursor: pointer; }
+  #modeTag:hover { color: var(--text); border-color: var(--muted); }
   #toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 8px 16px; border-radius: 8px; font-size: 13px; display: none; z-index: 20; max-width: 80vw; }
   #loading { position: absolute; inset: 0; background: color-mix(in srgb, var(--bg) 70%, transparent); display: none; align-items: center; justify-content: center; font-size: 15px; z-index: 5; }
 
@@ -259,6 +270,24 @@
 
 <div id="ghost"></div>
 <div id="toast"></div>
+<dialog id="aboutDlg">
+  <form method="dialog">
+    <h3>👋 You're using the browser version</h3>
+    <p class="lead">Folder Map runs entirely in this browser. Your folders are read on this computer — nothing is uploaded, and nothing on disk is ever changed.</p>
+    <ul>
+      <li><span>📁</span><span><b>Choose folder…</b> to start. Your browser will ask to let the site <i>view</i> the folder — that's read-only access.</span></li>
+      <li><span>✏️</span><span>Browsers only share a folder's <i>name</i>, so you'll be asked for its full path (e.g. <code>S:\Projects</code>). It's only used to write the change plan.</span></li>
+      <li><span>📂</span><span><b>Open in Explorer</b> can't open Explorer from a web page, so it copies the path for you to paste into Explorer's address bar.</span></li>
+      <li><span>🚫</span><span>Some system folders, like the top of <code>C:\</code> or Windows itself, can't be picked.</span></li>
+      <li><span>💾</span><span>Nothing is kept between visits. Use <b>Save</b> to keep your draft and plan in a project file.</span></li>
+    </ul>
+    <p class="note" id="aboutBrowser"></p>
+    <div class="row">
+      <label><input type="checkbox" id="aboutHide"> Don't show this again</label>
+      <button class="primary" value="ok">Got it</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="dlg">
   <form method="dialog" id="dlgForm">
     <h3 id="dlgTitle"></h3>
@@ -351,7 +380,25 @@ function applyBrowserMode() {
   $('pathInput').placeholder = 'Full path of the folder (shown in the plan), e.g.  S:\\Projects   — then Choose folder…';
   $('emptyIntro').innerHTML = 'Click <b>📁 Choose folder…</b> and pick the folder to map. Your browser reads it right here on this computer — nothing is uploaded, files are never listed, and nothing on disk is ever changed.' +
     (BrowserScan.hasDirPicker ? '' : '<br><span class="small">Tip: use <b>Edge or Chrome</b> for the best results. In this browser, folders with no files anywhere inside can\'t be seen, and the browser may say it is "uploading" files. It isn\'t: they stay on this computer.</span>');
+  $('modeTag').title += ' Click for details.';
+  $('modeTag').onclick = () => showAbout(true);
+  showAbout(false);
 }
+
+// Explains the browser version's limits. Shown on the first visit until "Don't show this again".
+function showAbout(force) {
+  let hidden = false;
+  try { hidden = localStorage.getItem('fm:hideAbout') === '1'; } catch {}
+  if (hidden && !force) return;
+  $('aboutBrowser').innerHTML = BrowserScan.hasDirPicker
+    ? '✅ <b>Your browser is fully supported.</b> For the extras — scanning any path or network share directly, and opening Explorer — run the free <a href="https://github.com/thatmichaelguy/treewright#locally-with-nodejs" target="_blank" rel="noopener">local version</a>.'
+    : '⚠️ <b>For best results, use Edge or Chrome.</b> In this browser, empty folders (no files anywhere inside) won\'t appear, and it may say it\'s "uploading" files. It isn\'t: they stay on this computer.';
+  $('aboutHide').checked = hidden;
+  if (!$('aboutDlg').open) $('aboutDlg').showModal();
+}
+$('aboutDlg').addEventListener('close', () => {
+  try { $('aboutHide').checked ? localStorage.setItem('fm:hideAbout', '1') : localStorage.removeItem('fm:hideAbout'); } catch {}
+});
 
 let browserSource = null; // { name, handle | files }: the folder picked in browser mode
 async function browserScan(pickNew) {

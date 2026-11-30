@@ -24,7 +24,7 @@ There are two ways to run Folder Map. Both are read-only and work the same once 
 
 ### In the browser (no install)
 
-Open **https://thatmichaelguy.github.io/treewright/** in **Edge or Chrome**, click **📁 Choose folder…** and pick the folder. The browser reads it on this computer: nothing is uploaded, and the page has no server behind it. You can also install it as an app (the install icon in the address bar) so it opens in its own window and works offline.
+Open **https://thatmichaelguy.github.io/treewright/** in **Edge or Chrome**, click **📁 Choose folder…** and pick the folder. The browser reads it on this computer: nothing is uploaded, and the page has no server behind it. You can also install it as an app (the install icon in the address bar) so it opens in its own window and works offline. A short note about these differences pops up on the first visit; click **🌐 Browser version** at the top to see it again.
 
 Because a web page can only see what you pick, the browser version differs from the local one in a few ways:
 
@@ -89,7 +89,7 @@ Nothing you decide is cached in the browser. That includes the draft, the "don't
 - Saving over an existing file needs **Edge or Chrome**. The first time you save over a file you opened, the browser may ask for permission to edit it. In other browsers, Save and Save as… download a new copy each time.
 - **Save •** (with a dot) means you have unsaved changes. The browser warns you before you close or reload the page, and the app asks before you scan a different folder or open another project.
 - Rescanning the *same* folder keeps your draft, marks and ticks.
-- The only thing the browser remembers is the list of recently scanned paths, which appears as suggestions in the path box.
+- The only things the browser remembers are the list of recently scanned paths, which appears as suggestions in the path box, and (in the browser version) whether you ticked "Don't show this again" on the welcome note.
 
 ## How the plan is ordered
 
