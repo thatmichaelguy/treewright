@@ -1,4 +1,4 @@
-// Folder Map - local read-only server.
+// Treewright - local read-only server.
 // Scans a folder tree (directories only) and serves the viewer UI.
 // This server never creates, moves, renames or deletes anything: it only calls fs.stat / fs.readdir.
 // File names are never sent to the browser; only counts and the newest modified date per folder.
@@ -157,7 +157,7 @@ function sendJson(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
-// Only accept these actions from the Folder Map page itself: other web pages can't send a JSON
+// Only accept these actions from the Treewright page itself: other web pages can't send a JSON
 // POST to this server without a CORS preflight, which this server never approves.
 function isJsonPost(req) {
   return req.method === 'POST' && /^application\/json/i.test(req.headers['content-type'] || '');
@@ -179,7 +179,7 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
 
   // Lets the page know it is running with this server (rather than as the hosted, browser-only version).
-  if (url.pathname === '/api/info') return sendJson(res, 200, { app: 'folder-map', server: true, platform: process.platform });
+  if (url.pathname === '/api/info') return sendJson(res, 200, { app: 'treewright', server: true, platform: process.platform });
 
   if (url.pathname === '/api/scan') {
     let opts = Object.fromEntries(url.searchParams);
@@ -257,5 +257,5 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`Folder Map running at http://localhost:${PORT}  (read-only, Ctrl+C to stop)`);
+  console.log(`Treewright running at http://localhost:${PORT}  (read-only, Ctrl+C to stop)`);
 });

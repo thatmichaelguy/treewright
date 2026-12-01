@@ -1,4 +1,4 @@
-# Folder Map
+# Treewright
 
 A small app for auditing a folder structure visually and planning a reorganisation.
 
@@ -11,7 +11,7 @@ A small app for auditing a folder structure visually and planning a reorganisati
 
 If the scanned folder is synced from Dropbox, OneDrive or a SharePoint library, the full script can make the changes online instead of on this PC. Choose **Dropbox (online)** or **OneDrive / SharePoint (online)** next to *PowerShell script*. The online service then moves the folders itself, so nothing has to sync up from this PC and back down again; each PC's sync app just applies the moves.
 
-- **Mapping.** Folder Map guesses which local folder matches the top of the cloud storage, e.g. `C:\Users\you\Dropbox` or `C:\Users\you\OneDrive - Company`. Check the "Top folder online" line. For a synced SharePoint library, set the local folder to the library's folder on this PC, then enter the site address (e.g. `https://company.sharepoint.com/sites/Projects`) and the library name (usually `Documents`). Shortcuts to other people's shared folders ("Add shortcut to My files") can't be used; map to the library itself.
+- **Mapping.** Treewright guesses which local folder matches the top of the cloud storage, e.g. `C:\Users\you\Dropbox` or `C:\Users\you\OneDrive - Company`. Check the "Top folder online" line. For a synced SharePoint library, set the local folder to the library's folder on this PC, then enter the site address (e.g. `https://company.sharepoint.com/sites/Projects`) and the library name (usually `Documents`). Shortcuts to other people's shared folders ("Add shortcut to My files") can't be used; map to the library itself.
 - **No extra software.** The scripts call the Dropbox API and Microsoft Graph directly with PowerShell's built-in `Invoke-RestMethod`.
 - **Signing in** needs an app registered once, in your own Dropbox or Microsoft 365 account. The steps are at the top of each script. Dropbox opens its sign-in page and you paste back a code. Microsoft shows a code to enter at microsoft.com/devicelogin. You can also pass `-AccessToken` if you already have one.
 - **Safety.** Same as the local script: a `-WhatIf` dry run signs in and checks that every starting folder is there without changing anything; the script stops at the first problem; it never moves a folder onto an existing one; and it asks before each deletion. Deleted folders go to Dropbox's deleted files, or to the OneDrive / SharePoint recycle bin.
@@ -20,7 +20,7 @@ If the scanned folder is synced from Dropbox, OneDrive or a SharePoint library, 
 
 ## Running it
 
-There are two ways to run Folder Map. Both are read-only and work the same once a folder is scanned.
+There are two ways to run Treewright. Both are read-only and work the same once a folder is scanned.
 
 ### In the browser (no install)
 
@@ -81,7 +81,7 @@ The server only listens on this computer (`127.0.0.1`).
 
 ### Saving your work
 
-Nothing you decide is cached in the browser. That includes the draft, the "don't show deeper" marks, ticked plan steps, and the stale setting. It all lives only in the open page until you save it, together with the scan, to a `.foldermap.json` project file. Reopen it later, or share it with a colleague, with **Open project…**. Opening a project doesn't need access to the original folders.
+Nothing you decide is cached in the browser. That includes the draft, the "don't show deeper" marks, ticked plan steps, and the stale setting. It all lives only in the open page until you save it, together with the scan, to a `.treewright.json` project file (project files saved under the old name, `.foldermap.json`, still open). Reopen it later, or share it with a colleague, with **Open project…**. Opening a project doesn't need access to the original folders.
 
 - **Save** (`Ctrl+S`): the first time, it asks where to save. After that it saves straight over the same file. The file's name is shown next to the buttons. After **Open project…**, Save writes back to the file you opened.
 - **Save as…** (`Ctrl+Shift+S`): saves a copy to a new file. From then on, Save writes to that new copy.

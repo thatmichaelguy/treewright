@@ -1,6 +1,6 @@
 {
-  "name": "Folder Map",
-  "short_name": "Folder Map",
+  "name": "Treewright",
+  "short_name": "Treewright",
   "description": "Map a folder structure, sketch a reorganisation and get a step-by-step change plan. Read-only: nothing on disk is changed.",
   "start_url": "./",
   "scope": "./",

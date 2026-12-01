@@ -1,6 +1,6 @@
-// Folder Map service worker: lets the hosted version be installed and opened offline.
+// Treewright service worker: lets the hosted version be installed and opened offline.
 // Network first, so a new version is picked up as soon as it's online; the cache is only a fallback.
-const CACHE = 'folder-map-v1';
+const CACHE = 'treewright-v1';
 const FILES = ['./', 'index.html', 'browser-scan.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', (e) => {

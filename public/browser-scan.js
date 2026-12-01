@@ -1,4 +1,4 @@
-// Folder Map - browser-only folder scanner.
+// Treewright - browser-only folder scanner.
 // Used when the page runs without server.js (for example on GitHub Pages). It produces the same
 // result shape as server.js's scanTree(), but reads the folder through the browser:
 //  - Edge / Chrome: the File System Access API (showDirectoryPicker), read-only.
@@ -162,7 +162,7 @@
   // Ask for a folder. Resolves to { name, handle } or { name, files }, or null if cancelled.
   function pick() {
     if (hasDirPicker) {
-      return window.showDirectoryPicker({ id: 'folder-map', mode: 'read' })
+      return window.showDirectoryPicker({ id: 'treewright', mode: 'read' })
         .then((handle) => ({ name: handle.name, handle }))
         .catch((err) => { if (err.name === 'AbortError') return null; throw err; });
     }
